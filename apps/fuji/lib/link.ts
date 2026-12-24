@@ -1,6 +1,7 @@
 import {
   LinkClient,
   type CameraStatus,
+  type FirmwareRelease,
   type Hello,
   type Recipe,
   type Slot,
@@ -11,6 +12,7 @@ import { AppState } from 'react-native'
 import { create } from 'zustand'
 
 import { APP_VERSION } from './appInfo'
+import { downloadFirmware } from './firmware'
 import { haptic } from './haptics'
 import { libraryRecipes, useLibrary } from './library'
 import { ensureBluetoothPermission } from './permissions'
@@ -46,6 +48,8 @@ interface LinkStore {
   /** Last connection error, shown on the home screen. */
   error: string | null
   busy: 'push' | 'pull' | null
+  /** A firmware update in progress: downloading, then bytes sent of total. */
+  firmware: { step: 'download' | 'send'; sent: number; total: number } | null
 
   start: () => void
   scan: () => Promise<void>
@@ -62,6 +66,8 @@ interface LinkStore {
     onProgress?: (step: string) => void,
   ) => Promise<Recipe | null>
   undoSlot: (slot: Slot) => Promise<Recipe | null>
+  /** Downloads `release` and sends it to the remote, which restarts into it. */
+  updateFirmware: (release: FirmwareRelease) => Promise<boolean>
 }
 
 const KEYS = {
@@ -136,6 +142,7 @@ export const useLink = create<LinkStore>((set, get) => {
     syncMark: readJson<SyncMark>(KEYS.syncMark),
     error: null,
     busy: null,
+    firmware: null,
 
     start: () => {
       if (started) return
@@ -283,6 +290,30 @@ export const useLink = create<LinkStore>((set, get) => {
       const back = await client.undoSlot(slot)
       void get().refreshSlots()
       return back
+    },
+
+    updateFirmware: async (release) => {
+      const c = client
+      if (c === null || get().firmware !== null) return false
+      set({ firmware: { step: 'download', sent: 0, total: release.size } })
+      try {
+        const image = await downloadFirmware(release)
+        // The link may have dropped (or reconnected with a new client) meanwhile.
+        if (client !== c) throw new Error('the remote disconnected')
+        await c.updateFirmware(image, release.sha256, (sent, total) =>
+          set({ firmware: { step: 'send', sent, total } }),
+        )
+        // The remote restarts now; the link drops and reconnects on its own.
+        haptic('success')
+        showToast(`Firmware ${release.version} sent. The remote is restarting.`, 'success')
+        return true
+      } catch (e) {
+        haptic('error')
+        showToast(`Firmware update failed: ${message(e)}`, 'error')
+        return false
+      } finally {
+        set({ firmware: null })
+      }
     },
   }
 })

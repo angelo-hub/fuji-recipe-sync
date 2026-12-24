@@ -1,3 +1,4 @@
+import { bytesToBase64 } from './firmware.ts'
 import type { Recipe, Slot } from './recipe.ts'
 import { parseRecipe } from './validate.ts'
 
@@ -18,6 +19,8 @@ export interface Hello {
   fw: string
   camera: CameraStatus
   library: { count: number; rev: number }
+  /** The remote takes over-the-air updates (firmware 0.3.0+). */
+  ota: boolean
 }
 
 export interface SlotContent {
@@ -53,6 +56,10 @@ const TIMEOUT_MS: Record<string, number> = {
   'slot.write': 30_000,
   'slot.undo': 30_000,
   slots: 15_000,
+  // ota.begin may erase the first flash sector; ota.data writes 8 KiB.
+  'ota.begin': 20_000,
+  'ota.data': 15_000,
+  'ota.end': 30_000,
 }
 const DEFAULT_TIMEOUT_MS = 8_000
 
@@ -136,6 +143,7 @@ export class LinkClient {
         count: typeof lib.count === 'number' ? lib.count : 0,
         rev: typeof lib.rev === 'number' ? lib.rev : 0,
       },
+      ota: r.ota === true,
     }
   }
 
@@ -183,6 +191,33 @@ export class LinkClient {
     const r = await this.request('slot.write', { slot, recipe }, onProgress)
     const back = parseRecipe(r.recipe)
     return back.ok ? back.recipe : null
+  }
+
+  /**
+   * Sends a firmware image: ota.begin, one ota.data per chunk, ota.end. The remote
+   * checks `sha256` and restarts into the new image, so the link drops right after
+   * this resolves. On failure it sends ota.abort and rethrows; `signal` cancels.
+   */
+  async updateFirmware(
+    image: Uint8Array,
+    sha256: string,
+    onProgress?: (sent: number, total: number) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const begin = await this.request('ota.begin', { size: image.length, sha256 })
+    const chunk = typeof begin.chunk === 'number' && begin.chunk > 0 ? begin.chunk : 4096
+    try {
+      for (let off = 0; off < image.length; off += chunk) {
+        if (signal?.aborted === true) throw new LinkError('update cancelled', 'ota.data')
+        const piece = image.subarray(off, Math.min(off + chunk, image.length))
+        await this.request('ota.data', { off, data: bytesToBase64(piece) })
+        onProgress?.(off + piece.length, image.length)
+      }
+      await this.request('ota.end')
+    } catch (e) {
+      await this.request('ota.abort').catch(() => {})
+      throw e
+    }
   }
 
   async undoSlot(slot: Slot): Promise<Recipe | null> {

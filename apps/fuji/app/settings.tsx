@@ -12,6 +12,7 @@ import { useCamera } from '@/lib/camera'
 import { useLink } from '@/lib/link'
 import { showToast } from '@/lib/toast'
 import { Card } from '@/ui/Card'
+import { FirmwareCard } from '@/ui/FirmwareCard'
 import { IconTile } from '@/ui/IconTile'
 import { ListRow } from '@/ui/ListRow'
 
@@ -149,6 +150,8 @@ export default function Settings(): React.JSX.Element {
           last
         />
       </Card>
+
+      <FirmwareCard />
 
       <Card title="Library file" padded={false}>
         <ListRow
