@@ -20,7 +20,7 @@ AccessibilityInfo.addEventListener('reduceMotionChanged', (v) => {
   reduceMotionListeners.forEach((listener) => listener(v))
 })
 
-function useReduceMotion(): boolean {
+export function useReduceMotion(): boolean {
   const [v, setV] = useState(cachedReduceMotion)
   useEffect(() => {
     reduceMotionListeners.add(setV)

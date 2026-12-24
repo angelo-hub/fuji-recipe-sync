@@ -37,6 +37,7 @@
     "phosphor-react-native": "^3.0.6",
     "react": "19.2.3",
     "react-native": "0.86.3",
+    "react-native-fuji-ai": "workspace:*",
     "react-native-fuji-link": "workspace:*",
     "react-native-gesture-handler": "3.5.2",
     "react-native-mmkv": "^4.3.2",

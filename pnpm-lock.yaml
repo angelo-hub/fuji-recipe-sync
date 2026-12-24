@@ -247,6 +247,9 @@ importers:
       react-native:
         specifier: 0.86.3
         version: 0.86.3(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.2.3)(supports-color@8.1.1)
+      react-native-fuji-ai:
+        specifier: workspace:*
+        version: link:../../packages/fuji-ai
       react-native-fuji-link:
         specifier: workspace:*
         version: link:../../packages/fuji-link
@@ -296,6 +299,27 @@ importers:
       vitest:
         specifier: ^5.0.0
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.5(@types/node@26.6.12)(jiti@1.21.7)(terser@5.51.4)(yaml@2.9.1))
+
+  packages/fuji-ai:
+    devDependencies:
+      '@types/react':
+        specifier: ^19.2.15
+        version: 19.3.4
+      nitrogen:
+        specifier: 0.37.1
+        version: 0.37.1(react-native@0.86.3(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)
+      react:
+        specifier: 19.2.3
+        version: 19.2.3
+      react-native:
+        specifier: 0.86.3
+        version: 0.86.3(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.2.3)(supports-color@8.1.1)
+      react-native-nitro-modules:
+        specifier: 0.37.1
+        version: 0.37.1(react-native@0.86.3(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
 
   packages/fuji-link:
     devDependencies:

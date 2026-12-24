@@ -25,8 +25,12 @@ packages/fuji-link     react-native-fuji-link: Nitro Module, Bluetooth LE centra
   src/specs/           the TypeScript spec nitrogen generates both platforms from
   ios/                 Swift on CoreBluetooth
   android/             Kotlin on android.bluetooth
-packages/recipes       @fuji-sync/recipes: recipe model, validation, formatting and
-                       the protocol client. Pure TypeScript, unit tested.
+packages/fuji-ai       react-native-fuji-ai: Nitro Module, the on-device language model
+  ios/                 Swift on Apple Foundation Models (Apple Intelligence, iOS 26+)
+  android/             Kotlin on ML Kit's Prompt API (Gemini Nano via AICore)
+packages/recipes       @fuji-sync/recipes: recipe model, validation, formatting, the
+                       protocol client, versions and forks, and the assistant's prompt
+                       and answer reading (agent.ts, rules.ts). Pure TypeScript, unit tested.
 docs/PROTOCOL.md       the Bluetooth protocol, shared with the firmware
 ```
 
@@ -46,6 +50,33 @@ for its runtime permissions, iOS shows its own prompt.
 | Bluetooth on/off, permission   | CBManager state                | ACTION_STATE_CHANGED + runtime permissions   |
 | Icons                          | SF Symbols                     | Material Icons                               |
 | Haptics                        | expo-haptics                   | expo-haptics                                 |
+| Recipe assistant model         | Foundation Models (iOS 26+)    | Gemini Nano, ML Kit Prompt API (API 26+)     |
+| Model download                 | the system, with Apple Intell. | `download()` from the assistant screen       |
+
+## Recipe assistant, versions and forks
+
+Every save of a recipe (editor, assistant, restore) becomes a version in its
+history (`packages/recipes/src/versions.ts`), kept on the phone only; the remote
+still gets plain recipes. **Fork** copies a recipe into a new library entry that
+remembers its source, named so it stays distinct in the camera's 14 characters.
+
+The assistant runs entirely on the phone. The model never writes a recipe: it
+answers with a short reply and the settings to change, as JSON; `agent.ts` snaps
+those onto the camera's ranges, validates them, and retries once with what was
+wrong. You see the change and choose **Apply** (a new version) or **Save as fork**.
+The prompt and answer reading are shared TypeScript, so both platforms behave the
+same; the native module only exposes `status`, `download`, `generate` and `cancel`.
+
+**Studio** (home screen) writes new recipes. It sends the model the ~10 recipes
+from your library and the starters that best match the request, one compact
+line each (the model has a few thousand tokens), and the model answers with the
+reference to start from plus what to change (`studio.ts`). Follow-ups refine the
+draft; **Add to library** saves it, linked to the recipe it started from.
+
+Without an on-device model (older iPhones, Apple Intelligence off, Android phones
+without Gemini Nano) the assistant falls back to basic rules (`rules.ts`) that
+understand warmer/cooler, contrast, saturation, grain, softness, exposure and
+black and white.
 
 ## Prerequisites
 

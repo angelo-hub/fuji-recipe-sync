@@ -43,8 +43,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         {
           // The iOS 27 SDK stops an app at launch unless it adopts the UIScene life cycle.
           ios: { enableSceneSupport: true },
-          // Bluetooth LE APIs the native module uses need API 24+.
-          android: { minSdkVersion: 24 },
+          // Bluetooth LE needs API 24+; Gemini Nano (ML Kit Prompt API) needs 26+.
+          android: { minSdkVersion: 26 },
         },
       ],
       'expo-router',

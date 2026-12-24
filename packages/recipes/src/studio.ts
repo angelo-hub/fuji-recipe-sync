@@ -1,0 +1,286 @@
+import {
+  applySettings,
+  extractJson,
+  generateWithRetry,
+  readSet,
+  settingsGuide,
+  type AgentTurn,
+  type LanguageModel,
+} from './agent.ts'
+import type { CameraProfile } from './cameras.ts'
+import {
+  CAMERA_NAME_MAX,
+  blankRecipe,
+  isMono,
+  normalize,
+  withDefaults,
+  type Recipe,
+} from './recipe.ts'
+import { suggestByRules } from './rules.ts'
+import { parseRecipe } from './validate.ts'
+import { diffRecipes, uniqueName, type RecipeChange } from './versions.ts'
+
+// The studio: the assistant that writes new recipes, with your library and the
+// starter recipes as references. A small on-device model can't hold 32 recipes
+// in its few thousand tokens, so each request carries the handful that match it
+// best, one compact line each. The model writes a recipe the way a person
+// would: it picks the closest reference as a starting point (or none) and says
+// what to change, which a small model does far more reliably than inventing all
+// fourteen settings. Follow-ups refine the current draft.
+
+/** A recipe the studio may start from: one of yours, or a starter you don't have. */
+export interface Reference {
+  recipe: Recipe
+  /** Library id when it's yours. */
+  id?: string
+}
+
+export interface StudioProposal {
+  recipe: Recipe
+  reply: string
+  /** The reference it started from, by name; undefined for a draft refined or a blank start. */
+  basedOn?: string
+  /** Settings that differ from where it started. */
+  changes: RecipeChange[]
+  notes: string[]
+}
+
+/** References sent with a request. */
+export const STUDIO_REFERENCES = 10
+
+/** A recipe as a compact JSON line: neutral settings (0, off, auto) are left out. */
+export function briefJson(r: Recipe): string {
+  const f = withDefaults(r)
+  const out: Record<string, unknown> = { name: f.name, film: f.film }
+  for (const [k, v] of Object.entries(normalize(f))) {
+    if (k === 'name' || k === 'film' || k === 'shoot') continue
+    if (v === 0 || v === 'off' || v === 'auto') continue
+    if (Array.isArray(v) && v.every((x) => x === 0)) continue
+    out[k] = v
+  }
+  return JSON.stringify(out)
+}
+
+const WORDS = /[a-z0-9+]+/g
+const STOP = new Set([
+  'a',
+  'an',
+  'the',
+  'and',
+  'or',
+  'with',
+  'for',
+  'of',
+  'to',
+  'in',
+  'on',
+  'me',
+  'my',
+  'make',
+  'recipe',
+  'look',
+  'like',
+  'some',
+  'something',
+  'that',
+  'this',
+  'it',
+  'more',
+  'less',
+  'bit',
+  'new',
+  'write',
+  'create',
+  'please',
+  'want',
+  'i',
+  'film',
+])
+const tokens = (s: string): string[] =>
+  (s.toLowerCase().match(WORDS) ?? []).filter((w) => w.length > 1 && !STOP.has(w))
+
+/** Words in a request that point at a look, mapped to what recipes with that look share. */
+const HINTS: [RegExp, (r: Recipe) => boolean][] = [
+  [/\b(b&w|bw|black|mono|monochrome|noir|grey|gray)\b/, (r) => isMono(r.film)],
+  [
+    /\b(warm|golden|sunset|summer|vintage|70s|retro|kodak|portra|gold)\b/,
+    (r) => (r.wb_shift?.[0] ?? 0) > 0,
+  ],
+  [/\b(cool|cold|winter|blue|teal|night|cyan)\b/, (r) => (r.wb_shift?.[1] ?? 0) > 0],
+  [
+    /\b(fade|faded|soft|muted|pastel|matte|dreamy)\b/,
+    (r) => (r.shadow ?? 0) < 0 || (r.color ?? 0) < 0,
+  ],
+  [/\b(punch|contrast|moody|dramatic|gritty|street)\b/, (r) => (r.shadow ?? 0) > 0],
+  [/\b(vivid|saturated|colorful|colourful|velvia|vibrant)\b/, (r) => (r.color ?? 0) > 0],
+  [/\b(grain|grainy|film|analog|analogue)\b/, (r) => (r.grain ?? 'off') !== 'off'],
+]
+
+/** The references that best match a request, best first. Ties keep library order. */
+export function pickReferences(
+  request: string,
+  refs: readonly Reference[],
+  camera: CameraProfile,
+  max = STUDIO_REFERENCES,
+): Reference[] {
+  const words = tokens(request)
+  const text = request.toLowerCase()
+  const scored = refs
+    .filter((r) => camera.films.includes(r.recipe.film))
+    .map((ref, i) => {
+      const hay = tokens(`${ref.recipe.name} ${ref.recipe.film}`)
+      let score =
+        words.filter((w) => hay.some((h) => h.startsWith(w) || w.startsWith(h))).length * 3
+      for (const [re, has] of HINTS) if (re.test(text) && has(ref.recipe)) score += 1
+      if (ref.id !== undefined) score += 0.5 // your own recipes first among equals
+      return { ref, score, i }
+    })
+  scored.sort((a, b) => b.score - a.score || a.i - b.i)
+  return scored.slice(0, max).map((s) => s.ref)
+}
+
+export function studioInstructions(camera: CameraProfile): string {
+  return [
+    `You write new Fujifilm film simulation recipes for a ${camera.name}.`,
+    "You get reference recipes (the user's own and starters) and maybe a current draft.",
+    'Start from the reference closest to what the user wants and change what differs. Answer with ONE JSON object and nothing else:',
+    '{"reply": "<one or two short sentences on the look>", "name": "<short new name>", "base": "<exact name of a reference, or \\"draft\\", or null>", "set": {<settings that differ from the base>}}',
+    'Use "base": "draft" to change the current draft. Use null only to start from Provia with everything neutral, then set every setting you need.',
+    `The name must be new, at most ${CAMERA_NAME_MAX} characters. Settings missing from a reference are 0 or off.`,
+    '',
+    ...settingsGuide(camera),
+    '',
+    'Example. References include {"name":"Kodachrome 64","film":"Classic Chrome","wb_shift":[2,-5],"shadow":1}. User: "something like Kodachrome but for winter"',
+    '{"reply": "Kodachrome 64 with a cooler white balance and softer shadows.", "name": "Winter Chrome", "base": "Kodachrome 64", "set": {"wb_shift": [-1, 2], "shadow": 0}}',
+  ].join('\n')
+}
+
+export function studioPrompt(
+  request: string,
+  refs: readonly Reference[],
+  draft: Recipe | undefined,
+  history: readonly AgentTurn[],
+): string {
+  const lines = ['Reference recipes:', ...refs.map((r) => briefJson(r.recipe))]
+  if (draft !== undefined) lines.push('', `Current draft: ${briefJson(draft)}`)
+  const recent = history.slice(-4)
+  if (recent.length > 0) {
+    lines.push('', 'Conversation so far:')
+    for (const t of recent) lines.push(`${t.role === 'user' ? 'User' : 'You'}: ${t.text}`)
+  }
+  lines.push('', `User: ${request.trim()}`)
+  return lines.join('\n')
+}
+
+const key = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/** A name that no recipe in `taken` shows the same on the camera; adds a number when needed. */
+function freshName(name: string, taken: readonly string[]): string {
+  return uniqueName(name, taken)
+}
+
+export interface StudioRequest {
+  request: string
+  /** Everything the studio may start from; pickReferences chooses what is sent. */
+  references: readonly Reference[]
+  draft?: Recipe
+  history?: readonly AgentTurn[]
+  camera: CameraProfile
+  /** Names already in the library, so a new recipe gets its own. */
+  taken: readonly string[]
+  attempts?: number
+}
+
+/** Reads one model answer into a new recipe; throws with what was wrong. */
+export function readStudioReply(
+  text: string,
+  refs: readonly Reference[],
+  draft: Recipe | undefined,
+  camera: CameraProfile,
+  taken: readonly string[],
+): StudioProposal {
+  const json = extractJson(text)
+  if (typeof json !== 'object' || json === null || Array.isArray(json))
+    throw new Error('the answer was not a JSON object')
+  const o = json as { reply?: unknown; name?: unknown; base?: unknown; set?: unknown }
+  const set = readSet(o.set)
+  delete set.name
+
+  let start: Recipe
+  let basedOn: string | undefined
+  const baseName = typeof o.base === 'string' ? o.base.trim() : ''
+  if (baseName === '' || /^(null|none|blank|scratch)$/i.test(baseName)) {
+    start = draft !== undefined && o.base === undefined ? draft : blankRecipe()
+  } else if (/^(the )?(current )?draft$/i.test(baseName)) {
+    if (draft === undefined) throw new Error('there is no draft yet; pick a reference or null')
+    start = draft
+  } else {
+    const ref = refs.find((r) => key(r.recipe.name) === key(baseName))
+    if (ref === undefined)
+      throw new Error(`"${baseName}" is not one of the reference recipes; use its exact name`)
+    start = ref.recipe
+    basedOn = ref.recipe.name
+  }
+
+  const { recipe, notes } = applySettings(start, set, camera)
+  const draftName = draft !== undefined && start === draft ? draft.name : undefined
+  const asked = typeof o.name === 'string' ? o.name.trim() : ''
+  const name =
+    asked !== '' && key(asked) !== key(draftName ?? '')
+      ? freshName(asked, taken)
+      : (draftName ?? freshName(basedOn ?? 'New recipe', taken))
+  const parsed = parseRecipe({ ...recipe, name })
+  if (!parsed.ok) throw new Error(parsed.errors.join('; '))
+  const reply =
+    typeof o.reply === 'string' && o.reply.trim() !== '' ? o.reply.trim() : 'Here is a recipe.'
+  return {
+    recipe: parsed.recipe,
+    reply,
+    ...(basedOn !== undefined ? { basedOn } : {}),
+    changes: diffRecipes(start, parsed.recipe).filter((c) => c.label !== 'Name'),
+    notes,
+  }
+}
+
+/** Writes a new recipe (or refines the draft) with the model, retrying once with the problem. */
+export function runStudio(model: LanguageModel, req: StudioRequest): Promise<StudioProposal> {
+  const refs = pickReferences(req.request, req.references, req.camera)
+  return generateWithRetry(
+    model,
+    {
+      instructions: studioInstructions(req.camera),
+      prompt: studioPrompt(req.request, refs, req.draft, req.history ?? []),
+      attempts: req.attempts,
+      maxTokens: 400,
+    },
+    (text) => readStudioReply(text, refs, req.draft, req.camera, req.taken),
+  )
+}
+
+/**
+ * The studio without a model: refines the draft when there is one, otherwise
+ * starts from the best-matching reference, then applies the basic rules.
+ */
+export function studioByRules(req: StudioRequest): StudioProposal {
+  const ref =
+    req.draft === undefined
+      ? pickReferences(req.request, req.references, req.camera, 1)[0]
+      : undefined
+  const start = req.draft ?? ref?.recipe ?? blankRecipe()
+  const p = suggestByRules(start, req.request, req.camera)
+  const name = req.draft !== undefined ? req.draft.name : freshName(start.name, req.taken)
+  const recipe = { ...p.recipe, name }
+  const changed = p.changes.length > 0
+  return {
+    recipe,
+    reply:
+      req.draft !== undefined
+        ? p.reply
+        : changed
+          ? `Started from ${start.name}: ${p.reply.charAt(0).toLowerCase()}${p.reply.slice(1)}`
+          : `${start.name} is the closest match I have. ${p.reply}`,
+    ...(ref !== undefined ? { basedOn: ref.recipe.name } : {}),
+    changes: p.changes,
+    notes: p.notes,
+  }
+}

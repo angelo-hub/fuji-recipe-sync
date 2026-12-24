@@ -1,0 +1,25 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "cxxNamespace": ["fujiai"],
+  "ios": {
+    "iosModuleName": "NitroFujiAi"
+  },
+  "android": {
+    "androidNamespace": ["fujiai"],
+    "androidCxxLibName": "NitroFujiAi"
+  },
+  "autolinking": {
+    "FujiAi": {
+      "ios": {
+        "language": "swift",
+        "implementationClassName": "HybridFujiAi"
+      },
+      "android": {
+        "language": "kotlin",
+        "implementationClassName": "HybridFujiAi"
+      }
+    }
+  },
+  "ignorePaths": ["**/node_modules", "**/lib"],
+  "gitAttributesGeneratedFlag": true
+}

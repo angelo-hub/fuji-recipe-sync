@@ -15,6 +15,7 @@ import { EmptyState } from '@/ui/EmptyState'
 import { FilmCarousel } from '@/ui/FilmCarousel'
 import { Icon } from '@/ui/Icon'
 import { IconTile } from '@/ui/IconTile'
+import { AskCard } from '@/ui/AskCard'
 import { ListRow } from '@/ui/ListRow'
 import { fitBadge, RecipeHero } from '@/ui/RecipeHero'
 import { SettingRows } from '@/ui/SettingRows'
@@ -68,6 +69,23 @@ export default function RecipePage(): React.JSX.Element {
 
   const share = (): void => void Share.share({ message: shareMessage(recipe, origin) })
   const edit = (): void => router.push({ pathname: '/recipe/edit/[id]', params: { id: item.id } })
+  const assist = (prompt?: string): void =>
+    router.push({
+      pathname: '/recipe/assist/[id]',
+      params: prompt === undefined ? { id: item.id } : { id: item.id, prompt },
+    })
+  const history = (): void =>
+    router.push({ pathname: '/recipe/history/[id]', params: { id: item.id } })
+  const fork = (): void => {
+    const newId = useLibrary.getState().fork(item.id)
+    if (newId === null) {
+      showToast('The library is full (32 recipes)', 'error')
+      return
+    }
+    haptic('success')
+    router.push({ pathname: '/recipe/[id]', params: { id: newId } })
+  }
+  const versionCount = item.versions?.length ?? 0
   const addPhotos = async (): Promise<void> => {
     try {
       const n = await usePhotos.getState().pick(item.id)
@@ -100,9 +118,11 @@ export default function RecipePage(): React.JSX.Element {
         <RecipeHero
           recipe={recipe}
           eyebrow={
-            origin !== undefined
-              ? [origin.site, origin.author].filter(Boolean).join(' · ')
-              : undefined
+            item.forkedFrom !== undefined
+              ? `Fork of ${item.forkedFrom.name}`
+              : origin !== undefined
+                ? [origin.site, origin.author].filter(Boolean).join(' · ')
+                : undefined
           }
           badge={fitBadge(recipe, camera, fit)}
         />
@@ -119,6 +139,14 @@ export default function RecipePage(): React.JSX.Element {
             ))}
           </Card>
         ) : null}
+
+        <AskCard
+          index={1}
+          onAsk={assist}
+          onFork={fork}
+          onHistory={history}
+          versions={versionCount}
+        />
 
         <View>
           <View className="mb-2 flex-row items-end justify-between px-1">
@@ -166,7 +194,7 @@ export default function RecipePage(): React.JSX.Element {
           )}
         </View>
 
-        <Card title="Settings" index={2} padded={false}>
+        <Card title="Settings" index={3} padded={false}>
           <SettingRows lines={describe(recipe)} />
         </Card>
 
@@ -174,7 +202,7 @@ export default function RecipePage(): React.JSX.Element {
           <Card
             title="Shooting"
             subtitle="Set these on the camera; a slot can't hold them"
-            index={3}
+            index={4}
             padded={false}
           >
             <SettingRows lines={shooting} />
@@ -182,7 +210,7 @@ export default function RecipePage(): React.JSX.Element {
         ) : null}
 
         {origin !== undefined ? (
-          <Card title="Source" index={4} padded={false}>
+          <Card title="Source" index={5} padded={false}>
             <ListRow
               title={origin.title}
               subtitle={[origin.author, origin.site].filter(Boolean).join(' · ')}

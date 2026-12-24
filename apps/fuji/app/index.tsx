@@ -21,6 +21,7 @@ import type { SyncStatus } from '@/lib/sync'
 import { photoUri, usePhotos } from '@/lib/photos'
 import { useThemeColors, type SystemColor } from '@/lib/theme'
 import { Button } from '@/ui/Button'
+import { StudioCard } from '@/ui/AskCard'
 import { Card } from '@/ui/Card'
 import { EmptyState } from '@/ui/EmptyState'
 import { FilmCanister } from '@/ui/FilmCanister'
@@ -273,9 +274,18 @@ export default function Home(): React.JSX.Element {
         <Text className="-mt-4 px-1 text-footnote text-red-600 dark:text-red-400">{error}</Text>
       ) : null}
 
+      <StudioCard
+        recipes={items.length}
+        onOpen={(prompt) =>
+          router.push(
+            prompt === undefined ? '/studio' : { pathname: '/studio', params: { prompt } },
+          )
+        }
+      />
+
       <View className="flex-row gap-3">
         <ActionTile
-          icon="sparkles"
+          icon="books"
           color="orange"
           title="Browse"
           subtitle="Fuji X Weekly"
