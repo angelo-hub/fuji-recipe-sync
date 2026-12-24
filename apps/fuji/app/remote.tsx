@@ -35,7 +35,10 @@ export default function FindRemote(): React.JSX.Element {
     return () => stopScan()
   }, [scan, stopScan])
 
-  const devices = useMemo(() => Object.values(found).toSorted((a, b) => b.rssi - a.rssi), [found])
+  // Object.values already returns a fresh array, so sorting it in place is safe.
+  // Not Array#toSorted: the Hermes build this app ships doesn't have it, and
+  // calling it crashed this screen with "undefined is not a function".
+  const devices = useMemo(() => Object.values(found).sort((a, b) => b.rssi - a.rssi), [found])
 
   if (linkState === 'off' || linkState === 'unauthorized' || linkState === 'unsupported') {
     const body =

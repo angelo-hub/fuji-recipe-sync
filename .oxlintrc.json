@@ -21,7 +21,9 @@
     "import/no-unassigned-import": "off",
     "vitest/require-mock-type-parameters": "off",
     "react/set-state-in-effect": "warn",
-    "react/refs": "warn"
+    "react/refs": "warn",
+    "unicorn/no-array-sort": "off",
+    "unicorn/no-array-reverse": "off"
   },
   "ignorePatterns": [
     "packages/fuji-link/nitrogen/**",
