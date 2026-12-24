@@ -61,6 +61,11 @@ interface LibraryState {
    * the original. Returns the new id, or null when the library is full.
    */
   fork: (id: string, recipe?: Recipe, meta?: SaveMeta) => string | null
+  /**
+   * Adds a recipe the assistant wrote, with its first version and, when it
+   * started from one of yours, where it came from. Null when the library is full.
+   */
+  create: (recipe: Recipe, meta: SaveMeta & { from?: ForkOrigin }) => string | null
   remove: (id: string) => void
   move: (id: string, delta: -1 | 1) => void
   /** Replaces the whole list (import, or pulling the remote's copy). */
@@ -169,6 +174,24 @@ export const useLibrary = create<LibraryState>((set, get) => {
       const [item] = items.splice(from, 1)
       items.splice(to, 0, item!)
       commit(items)
+    },
+    create: (recipe, meta) => {
+      const items = get().items
+      if (items.length >= LIBRARY_MAX) return null
+      const id = newId()
+      const item: LibraryItem = {
+        id,
+        recipe: normalize(recipe),
+        ...(meta.from !== undefined ? { forkedFrom: meta.from } : {}),
+        versions: commitVersion([], recipe, {
+          id: newId(),
+          at: Date.now(),
+          author: meta.author ?? 'assistant',
+          note: meta.note,
+        }),
+      }
+      commit([...items, item])
+      return id
     },
     replace: (recipes) => commit(keepIds(get().items, recipes.slice(0, LIBRARY_MAX))),
   }

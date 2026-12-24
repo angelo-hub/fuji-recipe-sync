@@ -59,14 +59,9 @@ const toneLine = (k: ToneKey): string => {
   return `- ${k}: ${fmt(t.min)}..${fmt(t.max)} in steps of ${t.step}`
 }
 
-/** The system instructions: what each setting means, its values, and the reply format. */
-export function agentInstructions(camera: CameraProfile): string {
+/** What each setting means and the values it takes, for any prompt that sets them. */
+export function settingsGuide(camera: CameraProfile): string[] {
   return [
-    `You edit Fujifilm film simulation recipes for a ${camera.name}.`,
-    'The user asks for a change in plain words. Answer with ONE JSON object and nothing else:',
-    '{"reply": "<one or two short sentences>", "set": {<only the settings you change>}}',
-    'Use "set": {} when you only answer a question. Change as few settings as possible, in small steps.',
-    '',
     'Settings (keys and allowed values):',
     `- film: one of ${camera.films.join(', ')}`,
     `- grain: ${GRAINS.join(', ')}`,
@@ -83,10 +78,22 @@ export function agentInstructions(camera: CameraProfile): string {
       ? toneLine('clarity') + '. Lower = softer, dreamier; higher = crisper midtones.'
       : '- clarity: not on this camera, never set it',
     `- ev: exposure compensation in 1/3 stops (e.g. 0.33, -0.67), ${EV_RANGE.min}..${fmt(EV_RANGE.max)}. Brighter or darker pictures.`,
-    '- name: a new recipe name, only if the user asks',
     '',
     'More contrast = raise highlight and shadow; less contrast or a faded look = lower them.',
     'Black and white means a monochrome film such as Acros or Monochrome.',
+  ]
+}
+
+/** The system instructions: what each setting means, its values, and the reply format. */
+export function agentInstructions(camera: CameraProfile): string {
+  return [
+    `You edit Fujifilm film simulation recipes for a ${camera.name}.`,
+    'The user asks for a change in plain words. Answer with ONE JSON object and nothing else:',
+    '{"reply": "<one or two short sentences>", "set": {<only the settings you change>}}',
+    'Use "set": {} when you only answer a question. Change as few settings as possible, in small steps.',
+    '',
+    ...settingsGuide(camera),
+    '- name: a new recipe name, only if the user asks',
     '',
     'Example. User: "make it a bit warmer with softer highlights"',
     '{"reply": "Shifted white balance toward red and softened the highlights.", "set": {"wb_shift": [3, -3], "highlight": -1}}',
@@ -94,7 +101,7 @@ export function agentInstructions(camera: CameraProfile): string {
 }
 
 /** The current recipe in the same keys the model answers with. */
-function recipeJson(r: Recipe): string {
+export function recipeJson(r: Recipe): string {
   const f = withDefaults(r)
   const out: Record<string, unknown> = { ...normalize(f) }
   delete out.shoot
@@ -361,27 +368,45 @@ export interface AgentRequest {
   attempts?: number
 }
 
-/** Asks the model for a change and reads its answer, retrying once with the problem. */
-export async function runAgent(model: LanguageModel, req: AgentRequest): Promise<AgentProposal> {
-  const instructions = agentInstructions(req.camera)
-  const first = agentPrompt(req.recipe, req.request, req.history ?? [])
-  const attempts = Math.max(1, req.attempts ?? 2)
-  let prompt = first
+/**
+ * Asks the model and reads its answer with `read`. An answer `read` rejects is
+ * sent back with the problem, up to `attempts` calls in all.
+ */
+export async function generateWithRetry<T>(
+  model: LanguageModel,
+  opts: { instructions: string; prompt: string; attempts?: number; maxTokens?: number },
+  read: (text: string) => T,
+): Promise<T> {
+  const attempts = Math.max(1, opts.attempts ?? 2)
+  let prompt = opts.prompt
   let lastError = 'no answer'
   for (let i = 0; i < attempts; i++) {
     // A little randomness on a retry so the model doesn't repeat itself exactly.
     const text = await model.generate({
-      instructions,
+      instructions: opts.instructions,
       prompt,
       temperature: i === 0 ? 0.2 : 0.5,
-      maxTokens: 300,
+      maxTokens: opts.maxTokens ?? 300,
     })
     try {
-      return readAgentReply(text, req.recipe, req.camera)
+      return read(text)
     } catch (e) {
       lastError = e instanceof Error ? e.message : String(e)
-      prompt = `${first}\n\nYour last answer could not be used (${lastError}). Answer again with only the JSON object.`
+      prompt = `${opts.prompt}\n\nYour last answer could not be used (${lastError}). Answer again with only the JSON object.`
     }
   }
   throw new Error(`The assistant's answer could not be used: ${lastError}`)
+}
+
+/** Asks the model for a change and reads its answer, retrying once with the problem. */
+export function runAgent(model: LanguageModel, req: AgentRequest): Promise<AgentProposal> {
+  return generateWithRetry(
+    model,
+    {
+      instructions: agentInstructions(req.camera),
+      prompt: agentPrompt(req.recipe, req.request, req.history ?? []),
+      attempts: req.attempts,
+    },
+    (text) => readAgentReply(text, req.recipe, req.camera),
+  )
 }

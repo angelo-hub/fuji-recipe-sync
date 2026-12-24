@@ -1,7 +1,12 @@
 import {
+  STARTER_RECIPES,
   runAgent,
+  runStudio,
+  studioByRules,
   suggestByRules,
   type AgentProposal,
+  type Reference,
+  type StudioProposal,
   type AgentTurn,
   type CameraProfile,
   type LanguageModel,
@@ -10,10 +15,13 @@ import {
 import { getFujiAi, type AiStatus, type FujiAi } from 'react-native-fuji-ai'
 import { create } from 'zustand'
 
+import { useLibrary } from './library'
+
 // The recipe assistant: the phone's own language model when it has one (Apple
 // Intelligence, Gemini Nano), basic rule-based suggestions when it doesn't.
 // Nothing is sent anywhere. Conversations are per recipe and last for the
-// session; what you accept is saved in the recipe's history.
+// session; what you accept is saved in the recipe's history. The studio chat
+// (key STUDIO) writes new recipes with your library and the starters as references.
 
 export type AssistantMode = 'model' | 'basic'
 
@@ -23,8 +31,10 @@ export interface ChatMessage {
   text: string
   /** The change the assistant proposed with this message, until accepted or dismissed. */
   proposal?: AgentProposal
-  /** What became of the proposal. */
-  outcome?: 'applied' | 'forked' | 'dismissed'
+  /** In the studio: the new recipe written with this message. */
+  draft?: StudioProposal
+  /** What became of the proposal or draft. */
+  outcome?: 'applied' | 'forked' | 'added' | 'dismissed'
   error?: boolean
 }
 
@@ -40,6 +50,8 @@ interface AssistantState {
   refresh: () => Promise<void>
   download: () => Promise<void>
   ask: (recipeId: string, recipe: Recipe, request: string, camera: CameraProfile) => Promise<void>
+  /** Writes a new recipe, or refines the studio's current draft. */
+  askStudio: (request: string, camera: CameraProfile) => Promise<void>
   settle: (
     recipeId: string,
     messageId: string,
@@ -55,6 +67,28 @@ function native(): FujiAi | undefined {
     // Not built into this binary (an old dev client): fall back to basic suggestions.
     return undefined
   }
+}
+
+/** The chat key of the studio, which isn't about one recipe. */
+export const STUDIO = 'studio'
+
+/** The studio's current draft: the newest one not dismissed. */
+export function currentDraft(messages: readonly ChatMessage[]): ChatMessage | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]!
+    if (m.draft !== undefined && m.outcome !== 'dismissed') return m
+  }
+  return undefined
+}
+
+/** Your recipes, then the starters you don't have, for the studio to start from. */
+function references(): Reference[] {
+  const items = useLibrary.getState().items
+  const mine = new Set(items.map((i) => i.recipe.name.toLowerCase()))
+  return [
+    ...items.map((i) => ({ id: i.id, recipe: i.recipe })),
+    ...STARTER_RECIPES.filter((r) => !mine.has(r.name.toLowerCase())).map((recipe) => ({ recipe })),
+  ]
 }
 
 const model: LanguageModel = {
@@ -144,6 +178,38 @@ export const useAssistant = create<AssistantState>((set, get) => {
       }
     },
 
+    askStudio: async (request, camera) => {
+      const text = request.trim()
+      if (text === '' || get().busy) return
+      const messages = get().chats[STUDIO] ?? []
+      const history = turns(messages)
+      const draft = currentDraft(messages)?.draft?.recipe
+      append(STUDIO, { id: msgId(), role: 'user', text })
+      set({ busy: true })
+      try {
+        const req = {
+          request: text,
+          references: references(),
+          ...(draft !== undefined ? { draft } : {}),
+          history,
+          camera,
+          taken: useLibrary.getState().items.map((i) => i.recipe.name),
+        }
+        const result =
+          get().status === 'available' ? await runStudio(model, req) : studioByRules(req)
+        append(STUDIO, { id: msgId(), role: 'assistant', text: result.reply, draft: result })
+      } catch (e) {
+        append(STUDIO, {
+          id: msgId(),
+          role: 'assistant',
+          text: e instanceof Error ? e.message : String(e),
+          error: true,
+        })
+      } finally {
+        set({ busy: false })
+      }
+    },
+
     settle: (recipeId, messageId, outcome) =>
       set((s) => ({
         chats: {
@@ -183,6 +249,15 @@ export function statusNote(status: AssistantState['status'], backend: string): s
       return 'This phone has no on-device model, so the assistant uses basic suggestions.'
   }
 }
+
+/** Ideas to start the studio with. */
+export const STUDIO_STARTERS = [
+  'Warm 70s film for summer',
+  'Moody cinematic night',
+  'Clean black and white street',
+  'Soft pastel portraits',
+  'Like my favourite, but cooler',
+] as const
 
 /** Requests to start from, on the recipe screen and in an empty chat. */
 export const STARTERS = [

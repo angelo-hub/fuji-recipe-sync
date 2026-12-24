@@ -136,7 +136,8 @@ export default function HistoryScreen(): React.JSX.Element {
     return <EmptyState icon="film" title="Recipe not found" body="It may have been deleted." />
   }
   const versions = item.versions ?? []
-  const newestFirst = versions.toReversed()
+  // Newest first, without Array#toReversed (older Hermes builds lack it).
+  const newestFirst = versions.map((_, i) => versions[versions.length - 1 - i]!)
   const currentId = versions[versions.length - 1]?.id
 
   const restore = (v: RecipeVersion): void => {

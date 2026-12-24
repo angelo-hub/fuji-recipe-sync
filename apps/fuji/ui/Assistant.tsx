@@ -1,4 +1,11 @@
-import { FILMS, type AgentProposal, type Film } from '@fuji-sync/recipes'
+import {
+  FILMS,
+  describe,
+  describeShooting,
+  type AgentProposal,
+  type Film,
+  type StudioProposal,
+} from '@fuji-sync/recipes'
 import React, { useEffect } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import Animated, {
@@ -12,8 +19,9 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated'
 
-import type { ChatMessage } from '@/lib/assistant'
+import { statusNote, useAssistant, type ChatMessage } from '@/lib/assistant'
 import { haptic } from '@/lib/haptics'
+import { showToast } from '@/lib/toast'
 import { useThemeColors } from '@/lib/theme'
 import { Button } from '@/ui/Button'
 import { useReduceMotion } from '@/ui/Card'
@@ -176,6 +184,7 @@ function ChangeRow({
 const OUTCOME: Record<NonNullable<ChatMessage['outcome']>, string> = {
   applied: 'Applied · saved as a new version',
   forked: 'Saved as a new recipe',
+  added: 'Added to your library',
   dismissed: 'Dismissed',
 }
 
@@ -253,6 +262,169 @@ export function ProposalCard({
           </Pressable>
         </View>
       )}
+    </View>
+  )
+}
+
+/**
+ * A new recipe the studio wrote: its film look as a banner with the name, every
+ * setting (the ones changed from its starting point marked), and Add to library.
+ */
+export function DraftCard({
+  draft,
+  outcome,
+  onAdd,
+  onDismiss,
+}: {
+  draft: StudioProposal
+  outcome: ChatMessage['outcome']
+  onAdd: () => void
+  onDismiss: () => void
+}): React.JSX.Element {
+  const { system } = useThemeColors()
+  const changed = new Set(draft.changes.map((c) => c.label))
+  const lines = [...describe(draft.recipe), ...describeShooting(draft.recipe)]
+  return (
+    <View
+      className={`self-stretch overflow-hidden rounded-3xl bg-card shadow-raised dark:bg-card-dark ${
+        outcome === 'dismissed' ? 'opacity-50' : ''
+      }`}
+    >
+      <FilmSwatch film={draft.recipe.film} size={92} radius={0} wide>
+        <View className="flex-1 justify-end p-3">
+          <View className="self-start rounded-2xl bg-black/35 px-3 py-2">
+            <Text className="text-label font-semibold uppercase tracking-caps text-white/80">
+              {draft.basedOn !== undefined ? `From ${draft.basedOn}` : draft.recipe.film}
+            </Text>
+            <Text className="text-title3 font-bold text-white" numberOfLines={1}>
+              {draft.recipe.name}
+            </Text>
+          </View>
+        </View>
+      </FilmSwatch>
+      <View className="px-4 py-1.5">
+        {lines.map((l, i) => {
+          const hot = changed.has(l.label)
+          return (
+            <View
+              key={l.label}
+              className={`flex-row items-center justify-between gap-3 py-1.5 ${
+                i < lines.length - 1 ? 'border-b border-neutral-100 dark:border-neutral-800' : ''
+              }`}
+            >
+              <Text className="text-footnote text-neutral-600 dark:text-neutral-400">
+                {l.label}
+              </Text>
+              {hot ? (
+                <View className="rounded-full bg-accent-50 px-2 py-0.5 dark:bg-accent-900">
+                  <Text className="text-footnote font-semibold text-accent-700 dark:text-accent-200">
+                    {l.value}
+                  </Text>
+                </View>
+              ) : (
+                <Text className="text-footnote font-medium text-neutral-900 dark:text-neutral-100">
+                  {l.value}
+                </Text>
+              )}
+            </View>
+          )
+        })}
+      </View>
+      {draft.notes.length > 0 ? (
+        <View className="gap-1 px-4 pb-2">
+          {draft.notes.map((note) => (
+            <View key={note} className="flex-row items-start gap-1.5">
+              <Icon name="info" size={13} color={system('gray')} />
+              <Text className="flex-1 text-footnote text-neutral-500 dark:text-neutral-400">
+                {note}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {outcome !== undefined ? (
+        <Animated.View
+          entering={FadeIn.duration(180)}
+          className="flex-row items-center gap-2 bg-fill px-4 py-3 dark:bg-fill-dark"
+        >
+          {outcome !== 'dismissed' ? <Icon name="check" size={16} color={system('green')} /> : null}
+          <Text className="text-footnote font-semibold text-neutral-600 dark:text-neutral-300">
+            {OUTCOME[outcome]}
+          </Text>
+        </Animated.View>
+      ) : (
+        <View className="flex-row items-center gap-2 px-3 pb-3 pt-1">
+          <Button title="Add to library" onPress={onAdd} className="flex-1" />
+          <Pressable
+            onPress={() => {
+              haptic('toggle')
+              onDismiss()
+            }}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss"
+            className="h-[42px] w-[42px] items-center justify-center rounded-full active:bg-fill dark:active:bg-fill-dark"
+          >
+            <Icon name="close" size={16} color={system('gray')} />
+          </Pressable>
+        </View>
+      )}
+    </View>
+  )
+}
+
+/**
+ * Why the assistant is in basic mode and how to get the model (download it on
+ * Android, switch Apple Intelligence on), or nothing when the model is ready.
+ */
+export function ModelNote(): React.JSX.Element | null {
+  const { tint, system } = useThemeColors()
+  const status = useAssistant((s) => s.status)
+  const backend = useAssistant((s) => s.backend)
+  const progress = useAssistant((s) => s.progress)
+  const note = statusNote(status, backend)
+  if (note === undefined && progress === undefined) return null
+  const download = (): void =>
+    void useAssistant
+      .getState()
+      .download()
+      .catch((e: unknown) =>
+        showToast(`Download failed: ${e instanceof Error ? e.message : String(e)}`, 'error'),
+      )
+  return (
+    <View className="flex-row items-start gap-2 px-2">
+      <Icon name="info" size={14} color={system('gray')} />
+      <View className="flex-1 gap-1">
+        {note !== undefined ? (
+          <Text className="text-footnote text-neutral-500 dark:text-neutral-400">{note}</Text>
+        ) : null}
+        {progress !== undefined ? (
+          <Text className="text-footnote font-semibold text-neutral-600 dark:text-neutral-300">
+            Downloading {backend}… {Math.round(progress * 100)}%
+          </Text>
+        ) : status === 'downloadable' ? (
+          <Pressable onPress={download} hitSlop={8} accessibilityRole="button">
+            <Text className="text-footnote font-semibold" style={{ color: tint }}>
+              Download {backend}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  )
+}
+
+/** Which engine answers, as a small badge: a green dot when it's the phone's model. */
+export function EngineBadge(): React.JSX.Element {
+  const status = useAssistant((s) => s.status)
+  const backend = useAssistant((s) => s.backend)
+  const live = status === 'available'
+  return (
+    <View className="flex-row items-center gap-1.5 rounded-full bg-fill px-2.5 py-1 dark:bg-fill-dark">
+      <View className={`h-1.5 w-1.5 rounded-full ${live ? 'bg-green-500' : 'bg-neutral-400'}`} />
+      <Text className="text-caption font-semibold text-neutral-600 dark:text-neutral-300">
+        {live ? backend : status === 'checking' ? 'Checking…' : 'Basic'}
+      </Text>
     </View>
   )
 }

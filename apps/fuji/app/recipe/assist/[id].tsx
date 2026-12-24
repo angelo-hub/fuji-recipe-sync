@@ -8,7 +8,6 @@ import {
   NO_MESSAGES,
   STARTERS,
   assistantMode,
-  statusNote,
   useAssistant,
   type ChatMessage,
 } from '@/lib/assistant'
@@ -20,6 +19,8 @@ import { showToast } from '@/lib/toast'
 import {
   AssistantBubble,
   Composer,
+  EngineBadge,
+  ModelNote,
   ProposalCard,
   Suggestions,
   TypingBubble,
@@ -27,7 +28,6 @@ import {
 } from '@/ui/Assistant'
 import { EmptyState } from '@/ui/EmptyState'
 import { FilmSwatch } from '@/ui/FilmSwatch'
-import { Icon } from '@/ui/Icon'
 
 // Chat with the on-device assistant about one recipe. Each answer that changes
 // settings shows the change; Apply saves it as a new version of this recipe,
@@ -43,14 +43,10 @@ function ContextBar({
   film,
   name,
   detail,
-  engine,
-  live,
 }: {
   film: Film
   name: string
   detail: string
-  engine: string
-  live: boolean
 }): React.JSX.Element {
   return (
     <View className="flex-row items-center gap-3 rounded-3xl bg-card p-2.5 pr-3 shadow-soft dark:bg-card-dark">
@@ -63,25 +59,18 @@ function ContextBar({
           {detail}
         </Text>
       </View>
-      <View className="flex-row items-center gap-1.5 rounded-full bg-fill px-2.5 py-1 dark:bg-fill-dark">
-        <View className={`h-1.5 w-1.5 rounded-full ${live ? 'bg-green-500' : 'bg-neutral-400'}`} />
-        <Text className="text-caption font-semibold text-neutral-600 dark:text-neutral-300">
-          {engine}
-        </Text>
-      </View>
+      <EngineBadge />
     </View>
   )
 }
 
 export default function AssistantScreen(): React.JSX.Element {
   const { id, prompt } = useLocalSearchParams<{ id: string; prompt?: string }>()
-  const { tint, system } = useThemeColors()
+  const { tint } = useThemeColors()
   const insets = useSafeAreaInsets()
   const item = useLibrary((s) => s.items.find((i) => i.id === id))
   const camera = useCamera((s) => s.camera)
   const status = useAssistant((s) => s.status)
-  const backend = useAssistant((s) => s.backend)
-  const progress = useAssistant((s) => s.progress)
   const busy = useAssistant((s) => s.busy)
   const messages = useAssistant((s) => s.chats[id] ?? NO_MESSAGES)
   const [input, setInput] = useState('')
@@ -140,19 +129,9 @@ export default function AssistantScreen(): React.JSX.Element {
   }
 
   const mode = assistantMode(status)
-  const note = statusNote(status, backend)
-  const engine = mode === 'model' ? backend : status === 'checking' ? 'Checking…' : 'Basic'
   const last = messages[messages.length - 1]
   const showFollowUps =
     !busy && mode === 'model' && last?.role === 'assistant' && last.outcome === 'applied'
-
-  const download = (): void =>
-    void useAssistant
-      .getState()
-      .download()
-      .catch((e: unknown) =>
-        showToast(`Download failed: ${e instanceof Error ? e.message : String(e)}`, 'error'),
-      )
 
   return (
     <>
@@ -190,33 +169,9 @@ export default function AssistantScreen(): React.JSX.Element {
             film={item.recipe.film}
             name={item.recipe.name}
             detail={summary(item.recipe)}
-            engine={engine}
-            live={mode === 'model'}
           />
 
-          {note !== undefined || progress !== undefined ? (
-            <View className="flex-row items-start gap-2 px-2">
-              <Icon name="info" size={14} color={system('gray')} />
-              <View className="flex-1 gap-1">
-                {note !== undefined ? (
-                  <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
-                    {note}
-                  </Text>
-                ) : null}
-                {progress !== undefined ? (
-                  <Text className="text-footnote font-semibold text-neutral-600 dark:text-neutral-300">
-                    Downloading {backend}… {Math.round(progress * 100)}%
-                  </Text>
-                ) : status === 'downloadable' ? (
-                  <Pressable onPress={download} hitSlop={8} accessibilityRole="button">
-                    <Text className="text-footnote font-semibold" style={{ color: tint }}>
-                      Download {backend}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            </View>
-          ) : null}
+          <ModelNote />
 
           <View className="h-1" />
 

@@ -67,6 +67,12 @@ wrong. You see the change and choose **Apply** (a new version) or **Save as fork
 The prompt and answer reading are shared TypeScript, so both platforms behave the
 same; the native module only exposes `status`, `download`, `generate` and `cancel`.
 
+**Studio** (home screen) writes new recipes. It sends the model the ~10 recipes
+from your library and the starters that best match the request, one compact
+line each (the model has a few thousand tokens), and the model answers with the
+reference to start from plus what to change (`studio.ts`). Follow-ups refine the
+draft; **Add to library** saves it, linked to the recipe it started from.
+
 Without an on-device model (older iPhones, Apple Intelligence off, Android phones
 without Gemini Nano) the assistant falls back to basic rules (`rules.ts`) that
 understand warmer/cooler, contrast, saturation, grain, softness, exposure and
