@@ -82,6 +82,9 @@ internal class UsbPtp(private val context: Context, private val listener: (State
           UsbManager.ACTION_USB_DEVICE_ATTACHED -> if (pendingOpen != null && device == null) tryOpen()
           UsbManager.ACTION_USB_DEVICE_DETACHED -> if (dev.deviceName == device?.deviceName) detach()
           ACTION_PERMISSION -> {
+            // Only for an open() still waiting: an answer after its timeout or
+            // after close() must not open the camera.
+            if (pendingOpen == null) return@post
             if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
               tryOpen()
             } else {
@@ -150,7 +153,15 @@ internal class UsbPtp(private val context: Context, private val listener: (State
         done(Result.failure(PtpException("The camera is not connected.")))
         return@post
       }
-      done(runCatching { transactNow(op, params, dataOut, timeoutMs) })
+      val result = runCatching { transactNow(op, params, dataOut, timeoutMs) }
+      // A transfer failure (not a camera refusal, which is a normal reply) can
+      // leave a late reply in the pipe. Drop the connection so the next open()
+      // starts a fresh session instead of reading someone else's answer.
+      if (result.isFailure) {
+        Log.w(TAG, "transaction 0x%04X failed; dropping the connection".format(op), result.exceptionOrNull())
+        detach()
+      }
+      done(result)
     }
   }
 
@@ -261,6 +272,7 @@ internal class UsbPtp(private val context: Context, private val listener: (State
     command.putInt(HEADER + 4 * params.size).putShort(TYPE_COMMAND.toShort()).putShort(op.toShort())
     command.putInt(tid.toInt())
     params.forEach { command.putInt(it.toInt()) }
+    Log.d(TAG, "-> op 0x%04X tid %d params %s out %d bytes".format(op, tid, params.joinToString { "0x%X".format(it) }, dataOut?.size ?: -1))
     send(conn, out, command.array(), deadline)
 
     if (dataOut != null) {
@@ -275,12 +287,18 @@ internal class UsbPtp(private val context: Context, private val listener: (State
       val container = receive(conn, inEp, deadline)
       val b = ByteBuffer.wrap(container).order(ByteOrder.LITTLE_ENDIAN)
       val type = b.getShort(4).toInt() and 0xFFFF
+      val replyTid = b.getInt(8).toLong() and 0xFFFFFFFFL
+      if (replyTid != tid) {
+        Log.w(TAG, "skipping stale container type $type for transaction $replyTid (want $tid)")
+        continue
+      }
       when (type) {
         TYPE_DATA -> inData = container.copyOfRange(HEADER, container.size)
         TYPE_RESPONSE -> {
           val code = b.getShort(6).toInt() and 0xFFFF
           val n = (container.size - HEADER) / 4
           val rp = LongArray(n) { (b.getInt(HEADER + 4 * it).toLong()) and 0xFFFFFFFFL }
+          Log.d(TAG, "<- 0x%04X tid %d data %d bytes".format(code, tid, inData.size))
           return Reply(code, rp, inData)
         }
         else -> Log.w(TAG, "skipping container type $type")

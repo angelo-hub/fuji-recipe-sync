@@ -1,5 +1,10 @@
 import Foundation
 import ImageCaptureCore
+import os
+
+/// Shows in Console.app (filter: subsystem FujiLink), which also works over Wi-Fi
+/// while the phone's only port holds the camera.
+let usbLog = Logger(subsystem: "FujiLink", category: "usb")
 
 /// A PTP camera on the phone's USB port, through ImageCaptureCore. Mirrors
 /// android/.../UsbPtp.kt: same states, same transaction shape.
@@ -50,6 +55,9 @@ final class PtpCamera: NSObject {
   private var camera: ICCameraDevice?
   private var pendingOpen: ((Result<String, Error>) -> Void)?
   private var openTimeout: DispatchWorkItem?
+  /// Bumped by every open() and close(), so callbacks from an abandoned attempt
+  /// (a late authorization answer, a session that opens after the timeout) are dropped.
+  private var attempt = 0
   private var transactionId: UInt32 = 1
 
   // MARK: - Public API (any thread)
@@ -61,15 +69,25 @@ final class PtpCamera: NSObject {
         return
       }
       self.finishOpen(.failure(PtpError.failed("Superseded by a newer open()")))
+      self.attempt += 1
+      let mine = self.attempt
       self.pendingOpen = done
-      let timeout = DispatchWorkItem { self.finishOpen(.failure(PtpError.noCamera)) }
+      let timeout = DispatchWorkItem {
+        guard self.attempt == mine else { return }
+        // Release a session request that never completed, so a retry starts clean.
+        self.abandonAttempt()
+        usbLog.error("open timed out: no camera session")
+        self.finishOpen(.failure(PtpError.noCamera))
+      }
       self.openTimeout = timeout
       DispatchQueue.main.asyncAfter(deadline: .now() + timeoutMs / 1000, execute: timeout)
 
       self.browser.requestControlAuthorization { status in
         DispatchQueue.main.async {
+          guard self.attempt == mine, self.pendingOpen != nil else { return }
           guard status == .authorized else {
             self.state = .unauthorized
+            usbLog.error("camera control not authorized")
             self.finishOpen(.failure(PtpError.unauthorized))
             return
           }
@@ -81,10 +99,9 @@ final class PtpCamera: NSObject {
 
   func close() {
     DispatchQueue.main.async {
+      self.attempt += 1
       self.finishOpen(.failure(PtpError.failed("Closed")))
-      self.camera?.requestCloseSession()
-      self.detach()
-      if self.browser.isBrowsing { self.browser.stop() }
+      self.abandonAttempt()
     }
   }
 
@@ -112,7 +129,18 @@ final class PtpCamera: NSObject {
       // UNVERIFIED: outData is passed as the raw payload, assuming
       // ImageCaptureCore wraps it in the data container. Check this with a
       // SetDevicePropValue before relying on writes.
-      camera.requestSendPTPCommand(command, outData: dataOut) { inData, response, error in
+      //
+      // The header names the block's buffers (responseData, ptpResponseData),
+      // which reads as data phase first, response container second. That is
+      // not verified on hardware, so parseReply picks out the response
+      // container by its type instead of by position.
+      usbLog.info(
+        "-> op \(String(format: "0x%04X", op), privacy: .public) tid \(tid) params \(params, privacy: .public) out \(dataOut?.count ?? -1) bytes"
+      )
+      camera.requestSendPTPCommand(command, outData: dataOut) { first, second, error in
+        usbLog.info(
+          "<- tid \(tid): \(first.count) + \(second.count) bytes, first \(Self.hexPrefix(first), privacy: .public), second \(Self.hexPrefix(second), privacy: .public), error \(String(describing: error), privacy: .public)"
+        )
         DispatchQueue.main.async {
           guard !finished else { return }
           finished = true
@@ -121,8 +149,10 @@ final class PtpCamera: NSObject {
             done(.failure(PtpError.failed(error.localizedDescription)))
             return
           }
-          guard let reply = Self.parseResponse(response, data: inData) else {
-            done(.failure(PtpError.failed("Malformed PTP response (\(response.count) bytes)")))
+          guard let reply = Self.parseReply(first, second) else {
+            done(
+              .failure(
+                PtpError.failed("Malformed PTP response (\(first.count) and \(second.count) bytes)")))
             return
           }
           done(.success(reply))
@@ -132,6 +162,13 @@ final class PtpCamera: NSObject {
   }
 
   // MARK: - Private (main queue)
+
+  /// Ends any session or session request and stops looking for cameras.
+  private func abandonAttempt() {
+    camera?.requestCloseSession()
+    detach()
+    if browser.isBrowsing { browser.stop() }
+  }
 
   private func startBrowsing() {
     browser.delegate = self
@@ -148,6 +185,7 @@ final class PtpCamera: NSObject {
   }
 
   private func attach(_ cam: ICCameraDevice) {
+    usbLog.info("attaching \(cam.name ?? "?", privacy: .public); opening session")
     camera = cam
     cam.delegate = self
     state = .opening
@@ -180,6 +218,24 @@ final class PtpCamera: NSObject {
     return d
   }
 
+  /// First 32 bytes as hex, enough to see a container header.
+  static func hexPrefix(_ d: Data) -> String {
+    d.prefix(32).map { String(format: "%02x", $0) }.joined(separator: " ")
+  }
+
+  static func isResponseContainer(_ d: Data) -> Bool {
+    let b = [UInt8](d)
+    return b.count >= headerSize && b.u16(4) == typeResponse && Int(b.u32(0)) <= b.count
+  }
+
+  /// The two buffers ImageCaptureCore returns, in either order: one is the PTP
+  /// response container, the other the data phase (possibly empty).
+  static func parseReply(_ a: Data, _ b: Data) -> Reply? {
+    if isResponseContainer(b) { return parseResponse(b, data: a) }
+    if isResponseContainer(a) { return parseResponse(a, data: b) }
+    return nil
+  }
+
   static func parseResponse(_ response: Data, data: Data) -> Reply? {
     let r = [UInt8](response)
     guard r.count >= headerSize, r.u16(4) == typeResponse else { return nil }
@@ -206,7 +262,8 @@ final class PtpCamera: NSObject {
 
 extension PtpCamera: ICDeviceBrowserDelegate {
   func deviceBrowser(_ browser: ICDeviceBrowser, didAdd device: ICDevice, moreComing: Bool) {
-    guard camera == nil, let cam = device as? ICCameraDevice else { return }
+    // Only while an open() is waiting for a camera.
+    guard pendingOpen != nil, camera == nil, let cam = device as? ICCameraDevice else { return }
     attach(cam)
   }
 
@@ -217,13 +274,19 @@ extension PtpCamera: ICDeviceBrowserDelegate {
 
 extension PtpCamera: ICCameraDeviceDelegate {
   func device(_ device: ICDevice, didOpenSessionWithError error: Error?) {
-    guard device === camera else { return }
+    guard device === camera else {
+      // A session from an attempt that was already abandoned.
+      if error == nil { device.requestCloseSession() }
+      return
+    }
     if let error {
+      usbLog.error("open session failed: \(error.localizedDescription, privacy: .public)")
       detach()
       finishOpen(.failure(PtpError.failed("Could not open the camera: \(error.localizedDescription)")))
       return
     }
     model = device.name ?? "Camera"
+    usbLog.info("session open with \(self.model, privacy: .public)")
     state = .ready
     finishOpen(.success(model))
   }
