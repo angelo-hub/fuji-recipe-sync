@@ -1,4 +1,5 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config'
+import bootsplash from 'react-native-bootsplash/expo'
 
 // The app's Expo config. app.json holds only the version; everything else lives
 // here so iOS and Android are configured side by side and stay in step.
@@ -12,6 +13,12 @@ import type { ConfigContext, ExpoConfig } from 'expo/config'
 
 const BUNDLE_ID = 'io.github.angelohub.fujirecipes'
 
+// The icon and splash logo come from one drawing, the app's film cartridge:
+// scripts/brand-assets.mjs writes assets/brand/ (run `pnpm brand` after changing it).
+const BRAND = './assets/brand'
+/** Warm near-black behind the cartridge, on the icon and the launch screen. */
+const BRAND_BACKGROUND = '#15110e'
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   const version = process.env.APP_VERSION ?? config.version ?? '0.0.0'
   return {
@@ -22,7 +29,16 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     scheme: 'fujirecipes',
     orientation: 'portrait',
     userInterfaceStyle: 'automatic',
+    // react-native-bootsplash's plugin needs the platforms spelled out.
+    platforms: ['ios', 'android'],
+    icon: `${BRAND}/icon.png`,
     ios: {
+      // iOS 18+ dark and tinted home screen icons.
+      icon: {
+        light: `${BRAND}/icon.png`,
+        dark: `${BRAND}/icon-dark.png`,
+        tinted: `${BRAND}/icon-tinted.png`,
+      },
       bundleIdentifier: BUNDLE_ID,
       buildNumber: process.env.APP_BUILD_NUMBER ?? '1',
       supportsTablet: true,
@@ -36,6 +52,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android: {
       package: BUNDLE_ID,
       versionCode: Number(process.env.APP_BUILD_NUMBER ?? 1),
+      adaptiveIcon: {
+        foregroundImage: `${BRAND}/adaptive-foreground.png`,
+        monochromeImage: `${BRAND}/adaptive-monochrome.png`,
+        backgroundColor: BRAND_BACKGROUND,
+      },
     },
     plugins: [
       [
@@ -59,6 +80,15 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         },
       ],
       ['./plugins/with-development-team', { appleTeamId: 'H69V293M7J' }],
+      // The launch screen, on both platforms. It replaces Expo's default
+      // SplashScreen storyboard / splashscreen_logo, and expo-splash-screen must
+      // stay uninstalled. JS hides it once the first screen is up (app/_layout.tsx).
+      bootsplash({
+        logo: `${BRAND}/logo.svg`,
+        logoWidth: 72,
+        background: BRAND_BACKGROUND,
+        assetsOutput: `${BRAND}/bootsplash`,
+      }),
     ],
     experiments: {
       typedRoutes: true,

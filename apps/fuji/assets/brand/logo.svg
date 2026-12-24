@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="6 0.5 41 62.5" width="328" height="500"><defs><linearGradient id="body" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#fcb54d" stop-opacity="1"/><stop offset="0.5" stop-color="#fb9b24" stop-opacity="1"/><stop offset="1" stop-color="#d95606" stop-opacity="1"/></linearGradient><linearGradient id="shade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity="0.38"/><stop offset="0.25" stop-color="#fff" stop-opacity="0.28"/><stop offset="0.5" stop-color="#fff" stop-opacity="0"/><stop offset="0.75" stop-color="#000" stop-opacity="0.12"/><stop offset="1" stop-color="#000" stop-opacity="0.42"/></linearGradient><linearGradient id="metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#eef0f3" stop-opacity="1"/><stop offset="0.3333333333333333" stop-color="#9aa1aa" stop-opacity="1"/><stop offset="0.6666666666666666" stop-color="#d4d8de" stop-opacity="1"/><stop offset="1" stop-color="#7d848d" stop-opacity="1"/></linearGradient><linearGradient id="leader" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5a3a22" stop-opacity="1"/><stop offset="0.5" stop-color="#8a5c36" stop-opacity="1"/><stop offset="1" stop-color="#b07a4a" stop-opacity="1"/></linearGradient></defs>
+    <path d="M34 15 H44.5 Q47 15 47 17.5 V27 L41.5 35 H34 Z" fill="url(#leader)"/><rect x="43.2" y="18.5" width="2" height="2.4" rx="0.5" fill="#15110e" opacity="0.9"/><rect x="43.2" y="23" width="2" height="2.4" rx="0.5" fill="#15110e" opacity="0.9"/><rect x="43.2" y="27.5" width="2" height="2.4" rx="0.5" fill="#15110e" opacity="0.9"/>
+    <rect x="19" y="0.5" width="10" height="6" rx="1.6" fill="url(#metal)"/>
+    <rect x="6" y="5" width="32" height="6.5" rx="2.2" fill="url(#metal)"/>
+    <rect x="6" y="52.5" width="32" height="6.5" rx="2.2" fill="url(#metal)"/>
+    <rect x="20.5" y="58.5" width="7" height="4.5" rx="1.2" fill="url(#metal)"/>
+    <rect x="8" y="10.5" width="28" height="43" fill="url(#body)"/>
+    <rect x="8" y="25" width="28" height="13" fill="#fff" opacity="0.16"/>
+    <rect x="8" y="25" width="28" height="0.7" fill="#fff" opacity="0.45"/>
+    <rect x="8" y="37.3" width="28" height="0.7" fill="#000" opacity="0.18"/>
+    <rect x="8" y="10.5" width="28" height="43" fill="url(#shade)"/></svg>

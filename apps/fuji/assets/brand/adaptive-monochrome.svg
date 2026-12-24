@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <g transform="translate(311.30 251.90) scale(8.1920)"><defs><mask id="cut">
+      <rect x="0" y="0" width="48" height="64" fill="#fff"/>
+      <rect x="43.2" y="18.5" width="2" height="2.4" rx="0.5" fill="#000"/><rect x="43.2" y="23" width="2" height="2.4" rx="0.5" fill="#000"/><rect x="43.2" y="27.5" width="2" height="2.4" rx="0.5" fill="#000"/>
+      <rect x="8" y="25" width="28" height="1.2" fill="#000"/>
+      <rect x="8" y="36.8" width="28" height="1.2" fill="#000"/>
+      <rect x="6" y="10.6" width="32" height="1" fill="#000"/>
+      <rect x="6" y="51.9" width="32" height="1" fill="#000"/>
+    </mask></defs>
+    <g mask="url(#cut)" fill="#ffffff">
+      <path d="M34 15 H44.5 Q47 15 47 17.5 V27 L41.5 35 H34 Z"/>
+      <rect x="19" y="0.5" width="10" height="6" rx="1.6"/>
+      <rect x="6" y="5" width="32" height="6.5" rx="2.2"/>
+      <rect x="6" y="52.5" width="32" height="6.5" rx="2.2"/>
+      <rect x="20.5" y="58.5" width="7" height="4.5" rx="1.2"/>
+      <rect x="8" y="10.5" width="28" height="43"/>
+    </g></g>
+</svg>
