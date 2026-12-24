@@ -176,3 +176,12 @@ export function statusNote(status: AssistantState['status'], backend: string): s
       return 'This phone has no on-device model, so the assistant uses basic suggestions.'
   }
 }
+
+/** Requests to start from, on the recipe screen and in an empty chat. */
+export const STARTERS = [
+  'A bit warmer',
+  'Less contrast, faded shadows',
+  'More film grain',
+  'Softer and dreamier',
+  'Make it black and white',
+] as const

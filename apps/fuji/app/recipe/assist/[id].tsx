@@ -1,122 +1,81 @@
-import type { AgentProposal } from '@fuji-sync/recipes'
+import { summary, type Film } from '@fuji-sync/recipes'
 import { Stack, useLocalSearchParams } from 'expo-router'
 import React, { useEffect, useRef, useState } from 'react'
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native'
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import { assistantMode, statusNote, useAssistant, type ChatMessage } from '@/lib/assistant'
+import {
+  STARTERS,
+  assistantMode,
+  statusNote,
+  useAssistant,
+  type ChatMessage,
+} from '@/lib/assistant'
 import { useCamera } from '@/lib/camera'
 import { haptic } from '@/lib/haptics'
 import { useLibrary } from '@/lib/library'
 import { useThemeColors } from '@/lib/theme'
 import { showToast } from '@/lib/toast'
-import { Button } from '@/ui/Button'
-import { Card } from '@/ui/Card'
-import { Chip } from '@/ui/Chip'
+import {
+  AssistantBubble,
+  Composer,
+  ProposalCard,
+  Suggestions,
+  TypingBubble,
+  UserBubble,
+} from '@/ui/Assistant'
 import { EmptyState } from '@/ui/EmptyState'
+import { FilmSwatch } from '@/ui/FilmSwatch'
 import { Icon } from '@/ui/Icon'
 
 // Chat with the on-device assistant about one recipe. Each answer that changes
 // settings shows the change; Apply saves it as a new version of this recipe,
-// Fork saves it as a new recipe and leaves this one alone. The model runs on
-// the phone (Apple Intelligence or Gemini Nano); without one, basic rules answer.
+// Save as fork saves it as a new recipe and leaves this one alone. The model
+// runs on the phone (Apple Intelligence or Gemini Nano); without one, basic
+// rules answer. Opened with a `prompt`, it sends that straight away.
 
-const STARTERS = [
-  'A bit warmer',
-  'Less contrast, faded shadows',
-  'More film grain',
-  'Softer and dreamier',
-  'Make it black and white',
-]
+/** Offered after an applied change, when a model can follow the conversation. */
+const FOLLOW_UPS = ['A little more', 'Tone it down', 'Cooler instead']
 
-function ProposalCard({
-  proposal,
-  outcome,
-  onApply,
-  onFork,
-  onDismiss,
+/** The recipe being discussed and which engine answers, pinned above the chat. */
+function ContextBar({
+  film,
+  name,
+  detail,
+  engine,
+  live,
 }: {
-  proposal: AgentProposal
-  outcome: ChatMessage['outcome']
-  onApply: () => void
-  onFork: () => void
-  onDismiss: () => void
+  film: Film
+  name: string
+  detail: string
+  engine: string
+  live: boolean
 }): React.JSX.Element {
   return (
-    <View className="gap-3 rounded-2xl bg-fill p-3 dark:bg-fill-dark">
-      {proposal.changes.map((c) => (
-        <View key={c.label} className="flex-row items-baseline justify-between gap-3">
-          <Text className="text-subhead text-neutral-600 dark:text-neutral-400">{c.label}</Text>
-          <Text className="flex-shrink text-right text-subhead text-neutral-900 dark:text-neutral-100">
-            <Text className="text-neutral-500 line-through dark:text-neutral-500">
-              {c.from || '—'}
-            </Text>
-            {'  '}
-            <Text className="font-semibold">{c.to || 'not used'}</Text>
-          </Text>
-        </View>
-      ))}
-      {proposal.notes.map((n) => (
-        <Text key={n} className="text-footnote text-neutral-500 dark:text-neutral-400">
-          {n}
+    <View className="flex-row items-center gap-3 rounded-3xl bg-card p-2.5 pr-3 shadow-soft dark:bg-card-dark">
+      <FilmSwatch film={film} size={44} />
+      <View className="flex-1">
+        <Text className="text-headline text-neutral-900 dark:text-neutral-100" numberOfLines={1}>
+          {name}
         </Text>
-      ))}
-      {outcome === undefined ? (
-        <View className="flex-row flex-wrap gap-2">
-          <Button title="Apply" onPress={onApply} />
-          <Button title="Save as fork" variant="secondary" onPress={onFork} />
-          <Button title="Dismiss" variant="ghost" onPress={onDismiss} />
-        </View>
-      ) : (
-        <Text className="text-footnote font-semibold text-neutral-500 dark:text-neutral-400">
-          {outcome === 'applied'
-            ? 'Applied as a new version'
-            : outcome === 'forked'
-              ? 'Saved as a new recipe'
-              : 'Dismissed'}
-        </Text>
-      )}
-    </View>
-  )
-}
-
-function Bubble({ message, children }: { message: ChatMessage; children?: React.ReactNode }) {
-  const mine = message.role === 'user'
-  return (
-    <View className={`max-w-[88%] gap-2 ${mine ? 'self-end' : 'self-start'}`}>
-      <View
-        className={`rounded-2xl px-3.5 py-2.5 ${
-          mine ? 'bg-accent-600 dark:bg-accent-500' : 'bg-card shadow-soft dark:bg-card-dark'
-        }`}
-      >
-        <Text
-          className={`text-body ${
-            mine
-              ? 'text-white'
-              : message.error === true
-                ? 'text-red-600 dark:text-red-400'
-                : 'text-neutral-900 dark:text-neutral-100'
-          }`}
-        >
-          {message.text}
+        <Text className="text-footnote text-neutral-500 dark:text-neutral-400" numberOfLines={1}>
+          {detail}
         </Text>
       </View>
-      {children}
+      <View className="flex-row items-center gap-1.5 rounded-full bg-fill px-2.5 py-1 dark:bg-fill-dark">
+        <View className={`h-1.5 w-1.5 rounded-full ${live ? 'bg-green-500' : 'bg-neutral-400'}`} />
+        <Text className="text-caption font-semibold text-neutral-600 dark:text-neutral-300">
+          {engine}
+        </Text>
+      </View>
     </View>
   )
 }
 
 export default function AssistantScreen(): React.JSX.Element {
-  const { id } = useLocalSearchParams<{ id: string }>()
-  const { placeholder, tint } = useThemeColors()
+  const { id, prompt } = useLocalSearchParams<{ id: string; prompt?: string }>()
+  const { tint, system } = useThemeColors()
+  const insets = useSafeAreaInsets()
   const item = useLibrary((s) => s.items.find((i) => i.id === id))
   const camera = useCamera((s) => s.camera)
   const status = useAssistant((s) => s.status)
@@ -126,10 +85,20 @@ export default function AssistantScreen(): React.JSX.Element {
   const messages = useAssistant((s) => s.chats[id] ?? [])
   const [input, setInput] = useState('')
   const scroll = useRef<ScrollView>(null)
+  const sentPrompt = useRef(false)
 
   useEffect(() => {
     void useAssistant.getState().refresh()
   }, [])
+
+  // A quick pick from the recipe screen is sent once, after the model status is
+  // known, so it goes to the model when there is one.
+  useEffect(() => {
+    if (sentPrompt.current || prompt === undefined || item === undefined || status === 'checking')
+      return
+    sentPrompt.current = true
+    void useAssistant.getState().ask(item.id, item.recipe, prompt, camera)
+  }, [prompt, item, status, camera])
 
   if (item === undefined) {
     return <EmptyState icon="film" title="Recipe not found" body="It may have been deleted." />
@@ -149,7 +118,6 @@ export default function AssistantScreen(): React.JSX.Element {
     useLibrary.getState().update(item.id, m.proposal.recipe, { author: 'assistant', note: m.text })
     settle(m, 'applied')
     haptic('success')
-    showToast('Saved as a new version', 'success')
   }
 
   const fork = (m: ChatMessage): void => {
@@ -172,6 +140,18 @@ export default function AssistantScreen(): React.JSX.Element {
 
   const mode = assistantMode(status)
   const note = statusNote(status, backend)
+  const engine = mode === 'model' ? backend : status === 'checking' ? 'Checking…' : 'Basic'
+  const last = messages[messages.length - 1]
+  const showFollowUps =
+    !busy && mode === 'model' && last?.role === 'assistant' && last.outcome === 'applied'
+
+  const download = (): void =>
+    void useAssistant
+      .getState()
+      .download()
+      .catch((e: unknown) =>
+        showToast(`Download failed: ${e instanceof Error ? e.message : String(e)}`, 'error'),
+      )
 
   return (
     <>
@@ -186,7 +166,7 @@ export default function AssistantScreen(): React.JSX.Element {
                 accessibilityRole="button"
               >
                 <Text className="text-body" style={{ color: tint }}>
-                  Clear
+                  New chat
                 </Text>
               </Pressable>
             ) : null,
@@ -195,116 +175,103 @@ export default function AssistantScreen(): React.JSX.Element {
       <KeyboardAvoidingView
         className="flex-1"
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 44 : 0}
       >
         <ScrollView
           ref={scroll}
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
-          contentContainerClassName="gap-4 p-4 pb-6"
+          keyboardDismissMode="interactive"
+          contentContainerClassName="gap-3 px-4 pb-4 pt-2"
           onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
         >
-          <Card>
-            <View className="flex-row items-center gap-3">
-              <Icon name="sparkles" size={22} color={tint} />
-              <View className="flex-1">
-                <Text className="text-headline text-neutral-900 dark:text-neutral-100">
-                  {item.recipe.name}
-                </Text>
-                <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
-                  {mode === 'model'
-                    ? `${backend}, on this phone`
-                    : status === 'checking'
-                      ? 'Checking for an on-device model…'
-                      : 'Basic suggestions, on this phone'}
-                </Text>
-              </View>
-            </View>
-            {note !== undefined ? (
-              <Text className="text-footnote text-neutral-600 dark:text-neutral-400">{note}</Text>
-            ) : null}
-            {status === 'downloadable' ? (
-              <Button
-                title={`Download ${backend}`}
-                variant="secondary"
-                onPress={() =>
-                  void useAssistant
-                    .getState()
-                    .download()
-                    .catch((e: unknown) =>
-                      showToast(
-                        `Download failed: ${e instanceof Error ? e.message : String(e)}`,
-                        'error',
-                      ),
-                    )
-                }
-              />
-            ) : null}
-            {progress !== undefined ? (
-              <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
-                Downloading… {Math.round(progress * 100)}%
-              </Text>
-            ) : null}
-          </Card>
+          <ContextBar
+            film={item.recipe.film}
+            name={item.recipe.name}
+            detail={summary(item.recipe)}
+            engine={engine}
+            live={mode === 'model'}
+          />
 
-          {messages.length === 0 ? (
-            <View className="gap-2">
-              <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
-                Describe the look you want. Changes are shown before anything is saved.
-              </Text>
-              <View className="flex-row flex-wrap gap-2">
-                {STARTERS.map((s) => (
-                  <Chip key={s} label={s} onPress={() => send(s)} />
-                ))}
+          {note !== undefined || progress !== undefined ? (
+            <View className="flex-row items-start gap-2 px-2">
+              <Icon name="info" size={14} color={system('gray')} />
+              <View className="flex-1 gap-1">
+                {note !== undefined ? (
+                  <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
+                    {note}
+                  </Text>
+                ) : null}
+                {progress !== undefined ? (
+                  <Text className="text-footnote font-semibold text-neutral-600 dark:text-neutral-300">
+                    Downloading {backend}… {Math.round(progress * 100)}%
+                  </Text>
+                ) : status === 'downloadable' ? (
+                  <Pressable onPress={download} hitSlop={8} accessibilityRole="button">
+                    <Text className="text-footnote font-semibold" style={{ color: tint }}>
+                      Download {backend}
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
             </View>
           ) : null}
 
-          {messages.map((m) => (
-            <Bubble key={m.id} message={m}>
-              {m.proposal !== undefined ? (
-                <ProposalCard
-                  proposal={m.proposal}
-                  outcome={m.outcome}
-                  onApply={() => apply(m)}
-                  onFork={() => fork(m)}
-                  onDismiss={() => settle(m, 'dismissed')}
-                />
-              ) : null}
-            </Bubble>
-          ))}
-          {busy ? (
-            <View className="flex-row items-center gap-2 self-start px-2">
-              <ActivityIndicator size="small" />
-              <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
-                Thinking…
-              </Text>
+          <View className="h-1" />
+
+          <AssistantBubble
+            below={
+              messages.length === 0 && prompt === undefined ? (
+                <Suggestions items={STARTERS} onPick={send} />
+              ) : undefined
+            }
+          >
+            {`Hi! Tell me how you'd like ${item.recipe.name} to look and I'll suggest the settings. Nothing changes until you apply it.`}
+          </AssistantBubble>
+
+          {messages.map((m, i) =>
+            m.role === 'user' ? (
+              <UserBubble key={m.id} text={m.text} />
+            ) : (
+              <AssistantBubble
+                key={m.id}
+                error={m.error === true}
+                avatar={messages[i + 1]?.role !== 'assistant'}
+                below={
+                  m.proposal !== undefined ? (
+                    <ProposalCard
+                      proposal={m.proposal}
+                      outcome={m.outcome}
+                      onApply={() => apply(m)}
+                      onFork={() => fork(m)}
+                      onDismiss={() => settle(m, 'dismissed')}
+                    />
+                  ) : undefined
+                }
+              >
+                {m.text}
+              </AssistantBubble>
+            ),
+          )}
+
+          {busy ? <TypingBubble /> : null}
+          {showFollowUps ? (
+            <View className="pl-9">
+              <Suggestions items={FOLLOW_UPS} onPick={send} />
             </View>
           ) : null}
         </ScrollView>
 
-        <View className="flex-row items-end gap-2 border-t border-neutral-200 bg-canvas px-4 py-3 dark:border-neutral-800 dark:bg-canvas-dark">
-          <TextInput
+        <View className="px-3 pt-2" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
+          <Composer
             value={input}
-            onChangeText={setInput}
-            placeholder="Warmer, less contrast, more grain…"
-            placeholderTextColor={placeholder}
-            multiline
-            onSubmitEditing={() => send(input)}
-            submitBehavior="submit"
-            returnKeyType="send"
-            className="max-h-[120px] flex-1 rounded-2xl bg-card px-3.5 py-2.5 text-body text-neutral-900 dark:bg-card-dark dark:text-neutral-100"
+            onChange={setInput}
+            onSend={() => send(input)}
+            busy={busy}
+            placeholder={
+              mode === 'model' ? 'Describe a look…' : 'Warmer, less contrast, more grain…'
+            }
           />
-          <Pressable
-            onPress={() => send(input)}
-            disabled={busy || input.trim() === ''}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Send"
-            className={busy || input.trim() === '' ? 'opacity-40' : ''}
-          >
-            <Icon name="send" size={32} color={tint} />
-          </Pressable>
         </View>
       </KeyboardAvoidingView>
     </>

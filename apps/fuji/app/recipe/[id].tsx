@@ -15,6 +15,7 @@ import { EmptyState } from '@/ui/EmptyState'
 import { FilmCarousel } from '@/ui/FilmCarousel'
 import { Icon } from '@/ui/Icon'
 import { IconTile } from '@/ui/IconTile'
+import { AskCard } from '@/ui/AskCard'
 import { ListRow } from '@/ui/ListRow'
 import { fitBadge, RecipeHero } from '@/ui/RecipeHero'
 import { SettingRows } from '@/ui/SettingRows'
@@ -27,7 +28,7 @@ function HeaderButton({
   label,
   onPress,
 }: {
-  icon: 'share' | 'pencil' | 'sparkles'
+  icon: 'share' | 'pencil'
   label: string
   onPress: () => void
 }): React.JSX.Element {
@@ -68,8 +69,11 @@ export default function RecipePage(): React.JSX.Element {
 
   const share = (): void => void Share.share({ message: shareMessage(recipe, origin) })
   const edit = (): void => router.push({ pathname: '/recipe/edit/[id]', params: { id: item.id } })
-  const assist = (): void =>
-    router.push({ pathname: '/recipe/assist/[id]', params: { id: item.id } })
+  const assist = (prompt?: string): void =>
+    router.push({
+      pathname: '/recipe/assist/[id]',
+      params: prompt === undefined ? { id: item.id } : { id: item.id, prompt },
+    })
   const history = (): void =>
     router.push({ pathname: '/recipe/history/[id]', params: { id: item.id } })
   const fork = (): void => {
@@ -101,7 +105,6 @@ export default function RecipePage(): React.JSX.Element {
           title: '',
           headerRight: () => (
             <View className="flex-row items-center gap-1">
-              <HeaderButton icon="sparkles" label="Ask the assistant" onPress={assist} />
               <HeaderButton icon="share" label="Share recipe" onPress={share} />
               <HeaderButton icon="pencil" label="Edit recipe" onPress={edit} />
             </View>
@@ -136,6 +139,14 @@ export default function RecipePage(): React.JSX.Element {
             ))}
           </Card>
         ) : null}
+
+        <AskCard
+          index={1}
+          onAsk={assist}
+          onFork={fork}
+          onHistory={history}
+          versions={versionCount}
+        />
 
         <View>
           <View className="mb-2 flex-row items-end justify-between px-1">
@@ -183,33 +194,8 @@ export default function RecipePage(): React.JSX.Element {
           )}
         </View>
 
-        <Card title="Settings" index={2} padded={false}>
+        <Card title="Settings" index={3} padded={false}>
           <SettingRows lines={describe(recipe)} />
-        </Card>
-
-        <Card title="Make it yours" index={3} padded={false}>
-          <ListRow
-            title="Ask the assistant"
-            subtitle="Describe a look; it suggests the settings, on this phone"
-            leading={<IconTile name="sparkles" color="purple" />}
-            onPress={assist}
-          />
-          <ListRow
-            title="Fork this recipe"
-            subtitle="A copy to change, the original stays as it is"
-            leading={<IconTile name="fork" color="teal" />}
-            onPress={fork}
-          />
-          <ListRow
-            title="History"
-            subtitle={
-              versionCount > 0 ? 'Compare and restore earlier versions' : 'Every save is kept here'
-            }
-            detail={versionCount > 0 ? String(versionCount) : undefined}
-            leading={<IconTile name="history" color="orange" />}
-            onPress={history}
-            last
-          />
         </Card>
 
         {shooting.length > 0 ? (
