@@ -1,0 +1,21 @@
+{
+  "name": "@fuji-sync/recipes",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fujifilm film-simulation recipe model, validation, formatting and the Fuji Link protocol client. Pure TypeScript, no React Native.",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "react-native": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.0"
+  }
+}

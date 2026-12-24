@@ -1,0 +1,67 @@
+import type { ConfigContext, ExpoConfig } from 'expo/config'
+
+// The app's Expo config. app.json holds only the version; everything else lives
+// here so iOS and Android are configured side by side and stay in step.
+//
+// Bluetooth is the one system feature the app needs:
+//  - iOS: NSBluetoothAlwaysUsageDescription (the prompt text). CoreBluetooth is
+//    linked by react-native-fuji-link's podspec.
+//  - Android: react-native-fuji-link's manifest declares BLUETOOTH_SCAN /
+//    BLUETOOTH_CONNECT (API 31+) and the legacy BLUETOOTH + location permissions
+//    (API 30 and older); they merge into the app manifest at build time.
+
+const BUNDLE_ID = 'io.github.angelohub.fujirecipes'
+
+export default ({ config }: ConfigContext): ExpoConfig => {
+  const version = process.env.APP_VERSION ?? config.version ?? '0.0.0'
+  return {
+    ...config,
+    name: 'FujiRecipes',
+    slug: 'fuji-recipes',
+    version,
+    scheme: 'fujirecipes',
+    orientation: 'portrait',
+    userInterfaceStyle: 'automatic',
+    ios: {
+      bundleIdentifier: BUNDLE_ID,
+      buildNumber: process.env.APP_BUILD_NUMBER ?? '1',
+      supportsTablet: true,
+      infoPlist: {
+        CFBundleDisplayName: 'Fuji Recipes',
+        NSBluetoothAlwaysUsageDescription:
+          'Fuji Recipes connects to your ESP32 recipe remote over Bluetooth to sync recipes and write them to your camera.',
+        ITSAppUsesNonExemptEncryption: false,
+      },
+    },
+    android: {
+      package: BUNDLE_ID,
+      versionCode: Number(process.env.APP_BUILD_NUMBER ?? 1),
+    },
+    plugins: [
+      [
+        'expo-build-properties',
+        {
+          // The iOS 27 SDK stops an app at launch unless it adopts the UIScene life cycle.
+          ios: { enableSceneSupport: true },
+          // Bluetooth LE APIs the native module uses need API 24+.
+          android: { minSdkVersion: 24 },
+        },
+      ],
+      'expo-router',
+      [
+        'expo-image-picker',
+        {
+          // The system photo picker needs no library access; this text is shown
+          // only if a later feature asks for it.
+          photosPermission: 'Fuji Recipes lets you tag photos with the recipe you shot them with.',
+          cameraPermission: false,
+          microphonePermission: false,
+        },
+      ],
+      ['./plugins/with-development-team', { appleTeamId: 'H69V293M7J' }],
+    ],
+    experiments: {
+      typedRoutes: true,
+    },
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "cxxNamespace": ["fujilink"],
+  "ios": {
+    "iosModuleName": "NitroFujiLink"
+  },
+  "android": {
+    "androidNamespace": ["fujilink"],
+    "androidCxxLibName": "NitroFujiLink"
+  },
+  "autolinking": {
+    "FujiLink": {
+      "ios": {
+        "language": "swift",
+        "implementationClassName": "HybridFujiLink"
+      },
+      "android": {
+        "language": "kotlin",
+        "implementationClassName": "HybridFujiLink"
+      }
+    }
+  },
+  "ignorePaths": ["**/node_modules", "**/lib"],
+  "gitAttributesGeneratedFlag": true
+}

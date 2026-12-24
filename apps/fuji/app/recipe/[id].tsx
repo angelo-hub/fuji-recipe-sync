@@ -1,0 +1,181 @@
+import { describe, describeShooting, fitOf, recipeIssues, shareMessage } from '@fuji-sync/recipes'
+import { Image } from 'expo-image'
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
+import React from 'react'
+import { Linking, Pressable, ScrollView, Share, Text, View } from 'react-native'
+
+import { useCamera } from '@/lib/camera'
+import { haptic } from '@/lib/haptics'
+import { useLibrary } from '@/lib/library'
+import { photoUri, usePhotos } from '@/lib/photos'
+import { useThemeColors } from '@/lib/theme'
+import { showToast } from '@/lib/toast'
+import { Card } from '@/ui/Card'
+import { EmptyState } from '@/ui/EmptyState'
+import { Icon } from '@/ui/Icon'
+import { IconTile } from '@/ui/IconTile'
+import { ListRow } from '@/ui/ListRow'
+import { fitBadge, RecipeHero } from '@/ui/RecipeHero'
+import { SettingRows } from '@/ui/SettingRows'
+
+// A recipe in the library: its look, settings, how to shoot it, the photos
+// tagged with it, and where it came from. Edit opens the editor as a sheet.
+
+function HeaderButton({
+  icon,
+  label,
+  onPress,
+}: {
+  icon: 'share' | 'pencil'
+  label: string
+  onPress: () => void
+}): React.JSX.Element {
+  const { tint } = useThemeColors()
+  return (
+    <Pressable onPress={onPress} hitSlop={10} accessibilityRole="button" accessibilityLabel={label}>
+      <Icon name={icon} size={20} color={tint} />
+    </Pressable>
+  )
+}
+
+export default function RecipePage(): React.JSX.Element {
+  const { id } = useLocalSearchParams<{ id: string }>()
+  const router = useRouter()
+  const item = useLibrary((s) => s.items.find((i) => i.id === id))
+  const camera = useCamera((s) => s.camera)
+  const allPhotos = usePhotos((s) => s.photos)
+  const photos = allPhotos.filter((p) => p.recipeId === id)
+
+  if (item === undefined) {
+    return <EmptyState icon="film" title="Recipe not found" body="It may have been deleted." />
+  }
+  const { recipe, origin } = item
+  const issues = recipeIssues(recipe, camera)
+  const shooting = describeShooting(recipe)
+  const fit = origin !== undefined ? fitOf(origin.title, camera) : undefined
+
+  const share = (): void => void Share.share({ message: shareMessage(recipe, origin) })
+  const edit = (): void => router.push({ pathname: '/recipe/edit/[id]', params: { id: item.id } })
+  const addPhotos = async (): Promise<void> => {
+    try {
+      const n = await usePhotos.getState().pick(item.id)
+      if (n > 0) {
+        haptic('success')
+        showToast(n === 1 ? 'Photo tagged' : `${n} photos tagged`, 'success')
+      }
+    } catch (e) {
+      showToast(`Could not add photos: ${e instanceof Error ? e.message : String(e)}`, 'error')
+    }
+  }
+
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          title: '',
+          headerRight: () => (
+            <View className="flex-row items-center gap-5">
+              <HeaderButton icon="share" label="Share recipe" onPress={share} />
+              <HeaderButton icon="pencil" label="Edit recipe" onPress={edit} />
+            </View>
+          ),
+        }}
+      />
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="gap-6 p-4 pb-16"
+      >
+        <RecipeHero
+          recipe={recipe}
+          eyebrow={
+            origin !== undefined
+              ? [origin.site, origin.author].filter(Boolean).join(' · ')
+              : undefined
+          }
+          badge={fitBadge(recipe, camera, fit)}
+        />
+
+        {issues.length > 0 ? (
+          <Card>
+            {issues.map((i) => (
+              <View key={i.text} className="flex-row items-start gap-3">
+                <IconTile name="warning" color={i.level === 'error' ? 'red' : 'orange'} size={26} />
+                <Text className="flex-1 text-callout text-neutral-800 dark:text-neutral-200">
+                  {i.text}
+                </Text>
+              </View>
+            ))}
+          </Card>
+        ) : null}
+
+        <Card
+          title="Photos"
+          index={1}
+          padded={false}
+          action={
+            <Pressable onPress={() => void addPhotos()} hitSlop={8} accessibilityRole="button">
+              <Text className="text-subhead font-semibold text-accent-600 dark:text-accent-400">
+                Add
+              </Text>
+            </Pressable>
+          }
+        >
+          {photos.length === 0 ? (
+            <ListRow
+              title="Tag photos with this recipe"
+              subtitle="Pick shots from your library to keep and share with it"
+              leading={<IconTile name="photoAdd" color="blue" />}
+              onPress={() => void addPhotos()}
+              last
+            />
+          ) : (
+            <View className="flex-row flex-wrap gap-0.5 p-0.5">
+              {photos.map((p) => (
+                <Pressable
+                  key={p.id}
+                  onPress={() => router.push({ pathname: '/photo/[id]', params: { id: p.id } })}
+                  className="active:opacity-80"
+                  style={{ width: '33%', aspectRatio: 1 }}
+                >
+                  <Image
+                    source={{ uri: photoUri(p) }}
+                    style={{ flex: 1, borderRadius: 4 }}
+                    contentFit="cover"
+                    transition={150}
+                  />
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </Card>
+
+        <Card title="Settings" index={2} padded={false}>
+          <SettingRows lines={describe(recipe)} />
+        </Card>
+
+        {shooting.length > 0 ? (
+          <Card
+            title="Shooting"
+            subtitle="Set these on the camera; a slot can't hold them"
+            index={3}
+            padded={false}
+          >
+            <SettingRows lines={shooting} />
+          </Card>
+        ) : null}
+
+        {origin !== undefined ? (
+          <Card title="Source" index={4} padded={false}>
+            <ListRow
+              title={origin.title}
+              subtitle={[origin.author, origin.site].filter(Boolean).join(' · ')}
+              leading={<IconTile name="safari" color="blue" />}
+              onPress={() => void Linking.openURL(origin.url)}
+              last
+            />
+          </Card>
+        ) : null}
+      </ScrollView>
+    </>
+  )
+}

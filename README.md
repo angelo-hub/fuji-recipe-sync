@@ -1,0 +1,119 @@
+# Fuji Recipe Sync
+
+Companion app for the ESP32 Fuji recipe remote (`~/.t3/projects/fujifilm-recipe-editor`).
+Edit your film-simulation recipes on the phone, sync them to the remote, and write
+them into the X-M5's C1–C3 custom slots.
+
+```
+phone app ──Bluetooth LE──▶ ESP32 remote ──USB (PTP)──▶ X-M5
+```
+
+The camera only accepts custom-slot writes over USB, so the remote stays in the
+middle: the phone talks to the remote, the remote talks to the camera.
+
+## Layout
+
+The same split as the OrcaSlicer mobile project: a pnpm workspace with the Expo app,
+a Nitro Module for everything system-level, and the pure logic in its own package.
+
+```
+apps/fuji              the Expo app (expo-router, NativeWind)
+  app/                 screens: home, remote finder, recipe editor, C1–C3 slot, settings
+  lib/                 state and services: library store, link store, sync bookkeeping
+  ui/                  shared components (Button, Card, Chip, Stepper, …)
+packages/fuji-link     react-native-fuji-link: Nitro Module, Bluetooth LE central
+  src/specs/           the TypeScript spec nitrogen generates both platforms from
+  ios/                 Swift on CoreBluetooth
+  android/             Kotlin on android.bluetooth
+packages/recipes       @fuji-sync/recipes: recipe model, validation, formatting and
+                       the protocol client. Pure TypeScript, unit tested.
+docs/PROTOCOL.md       the Bluetooth protocol, shared with the firmware
+```
+
+### Android parity
+
+Every native feature is one Nitro spec (`packages/fuji-link/src/specs/FujiLink.nitro.ts`)
+with a Swift and a Kotlin implementation that mirror each other: the same states, the
+same MTU-sized chunking and the same line reassembly. Nothing in the app branches on
+platform, except Bluetooth permissions (`apps/fuji/lib/permissions.ts`): Android asks
+for its runtime permissions, iOS shows its own prompt.
+
+| Feature                        | iOS                            | Android                                      |
+| ------------------------------ | ------------------------------ | -------------------------------------------- |
+| Scan for the remote by service | CoreBluetooth                  | BluetoothLeScanner with a service ScanFilter |
+| Connect, MTU, subscribe        | CBPeripheral                   | BluetoothGatt (requestMtu 247, CCCD write)   |
+| Write chunks with response     | `.withResponse`, one at a time | `WRITE_TYPE_DEFAULT`, one at a time          |
+| Bluetooth on/off, permission   | CBManager state                | ACTION_STATE_CHANGED + runtime permissions   |
+| Icons                          | SF Symbols                     | Material Icons                               |
+| Haptics                        | expo-haptics                   | expo-haptics                                 |
+
+## Prerequisites
+
+- Node 22 and pnpm 12 (`.tool-versions`; `corepack enable` or mise)
+- iOS: Xcode 26+, CocoaPods
+- Android: Android SDK with NDK 29, JDK 17
+- The remote running firmware 0.2.0 or newer (adds the Bluetooth service)
+
+## First run
+
+```sh
+pnpm install
+pnpm specs           # nitrogen: regenerates packages/fuji-link/nitrogen/generated
+pnpm typecheck
+pnpm test
+cd apps/fuji
+pnpm expo prebuild
+pnpm expo run:ios --device       # or
+pnpm expo run:android --device
+```
+
+Bluetooth does not work in the iOS Simulator or the Android emulator; use real devices.
+
+## Checks and hooks
+
+```sh
+pnpm lint            # oxlint
+pnpm format          # oxfmt; format:check only reports
+pnpm typecheck
+pnpm test            # vitest: packages/recipes and apps/fuji/lib
+pnpm hooks           # once per clone: lefthook (lint, format, conventional commits)
+```
+
+## Recipes
+
+The library uses the firmware's `recipes.json` shape (see `docs/PROTOCOL.md`), so
+Settings › Import / Export moves a list between the app, the remote and a text editor.
+The app starts with the remote's six sample recipes; they are placeholders, not
+published recipes.
+
+### Finding and importing recipes
+
+- **Browse** (home › Find recipes) lists Fuji X Weekly's recipe posts through the
+  public WordPress.com API, with search and sensor/film filters. Opening one reads
+  its settings lines and shows what will be added.
+- **Import** takes a recipe page's link or pasted settings lines
+  (`Film Simulation: Classic Chrome`, `Grain Effect: Weak, Small`, …). Fuji X Weekly
+  links go through the API; other sites are fetched and their article text parsed.
+  `fujirecipes://import?url=<link>` opens the same screen with the link filled in.
+- Settings a custom slot can't hold (ISO, exposure compensation, Area Optimal DR)
+  and values the app had to round or assume are listed as notes before you add it.
+- Imported recipes keep a link back to their source page. Recipes belong to their
+  authors; the app reads public pages and sends nothing about you.
+
+Parsing lives in `packages/recipes/src/importText.ts` and `sources.ts` and is
+covered by tests (`pnpm test`).
+
+### Cameras
+
+Settings › Camera picks the body recipes are checked against (`packages/recipes/src/cameras.ts`):
+X-Trans V bodies (X-M5, X100VI, X-T50, X-E5, X-T5, X-H2, X-H2S, X-S20) and X-Trans IV bodies
+(X100V, X-T4, X-S10, X-E4, X-T30 II, X-Pro3). When the remote reports a camera over USB the app
+switches to it. Browse colours posts by fit, and recipe pages warn about films or settings the
+camera lacks. The remote has been built against the X-M5 only.
+
+### Photos and sharing
+
+A recipe page can tag photos from your library (the system picker, no library permission).
+Copies live in the app's documents folder. A tagged photo opens as a share card — the
+picture with the recipe under it — that shares as an image. "Share recipe as text" sends the
+settings lines, which the importer reads back; `fujirecipes://import?text=…` opens them.

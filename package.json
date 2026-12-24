@@ -1,0 +1,23 @@
+{
+  "name": "fuji-recipe-sync",
+  "private": true,
+  "description": "Companion app for the ESP32 Fuji recipe remote: the React Native app, the Bluetooth LE Nitro module and the shared recipe model",
+  "license": "MIT",
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "specs": "pnpm --filter react-native-fuji-link specs",
+    "lint": "oxlint",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "hooks": "lefthook install"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.2.3",
+    "@commitlint/config-conventional": "^21.2.3",
+    "lefthook": "^2.2.2",
+    "oxfmt": "^0.73.0",
+    "oxlint": "^1.88.0"
+  },
+  "packageManager": "pnpm@12.16.1"
+}
