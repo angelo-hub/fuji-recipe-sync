@@ -29,6 +29,20 @@ export interface ScanResult {
   other: number
   /** "limited" when the user shared only some photos. */
   access: 'all' | 'limited'
+  /** Photos read so far, of how many in the range. */
+  scanned: number
+  total: number
+  /** Stopped early by Cancel; the counts cover what was read. */
+  cancelled: boolean
+}
+
+export interface ScanOptions {
+  days: number
+  onProgress?: (scanned: number, total: number) => void
+  /** Called with each match as it's found, so results can show while scanning. */
+  onMatch?: (photo: ScannedPhoto) => void
+  /** Set `cancelled` to stop after the photo being read. */
+  signal?: { cancelled: boolean }
 }
 
 function readHead(uri: string): Uint8Array {
@@ -77,7 +91,7 @@ export class ScanDenied extends Error {}
 
 export async function scanLibrary(
   items: readonly LibraryItem[],
-  opts: { days: number; onProgress?: (done: number, total: number) => void },
+  opts: ScanOptions,
 ): Promise<ScanResult> {
   const perm = await MediaLibrary.requestPermissionsAsync(false, ['photo'])
   if (!perm.granted) throw new ScanDenied('Photo library access is off for this app')
@@ -94,11 +108,19 @@ export async function scanLibrary(
     unmatched: 0,
     other: 0,
     access: perm.accessPrivileges === 'limited' ? 'limited' : 'all',
+    scanned: 0,
+    total: assets.length,
+    cancelled: false,
   }
   let logged = 0
+  opts.onProgress?.(0, assets.length)
   for (let i = 0; i < assets.length; i++) {
+    if (opts.signal?.cancelled === true) {
+      result.cancelled = true
+      break
+    }
     const asset = assets[i]!
-    opts.onProgress?.(i, assets.length)
+    result.scanned = i + 1
     try {
       const [uri, filename, width, height] = await Promise.all([
         asset.getUri(),
@@ -130,17 +152,20 @@ export async function scanLibrary(
         result.unmatched++
         continue
       }
-      result.matched.push({
+      const found: ScannedPhoto = {
         photo: { assetId: asset.id, uri: displayUri(asset.id, uri, head), width, height },
         filename,
         shot,
         candidates,
-      })
+      }
+      result.matched.push(found)
+      opts.onMatch?.(found)
     } catch (e) {
       if (__DEV__) console.log('[scan] skipped', asset.id, e instanceof Error ? e.message : e)
       result.other++
+    } finally {
+      opts.onProgress?.(i + 1, assets.length)
     }
   }
-  opts.onProgress?.(assets.length, assets.length)
   return result
 }
