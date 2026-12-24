@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import React, { useEffect } from 'react'
+import { hide as hideSplash } from 'react-native-bootsplash'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 
 import '../global.css'
@@ -19,6 +20,10 @@ export default function RootLayout(): React.JSX.Element {
   const { dark, canvas, ink, tint } = useThemeColors()
   const start = useLink((s) => s.start)
   useEffect(() => start(), [start])
+  // The native launch screen stays up until the first screen has rendered.
+  useEffect(() => {
+    void hideSplash({ fade: true })
+  }, [])
   // A camera on the remote that the app knows becomes the camera recipes are checked against.
   const model = useLink((s) => s.camera?.model)
   const detect = useCamera((s) => s.detect)
