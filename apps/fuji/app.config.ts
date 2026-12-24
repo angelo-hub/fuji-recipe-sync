@@ -79,12 +79,24 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         {
           // The system photo picker needs no library access; this text is shown
           // only if a later feature asks for it.
-          photosPermission: 'Fuji Recipes lets you tag photos with the recipe you shot them with.',
+          photosPermission:
+            'Fuji Recipes reads the camera settings recorded in your photos to find the ones shot with your recipes, and lets you tag photos with them.',
           // NSCameraUsageDescription: USB-C camera control (see the top). false
           // would delete the key, and iOS then declines camera control silently.
           cameraPermission:
             'Fuji Recipes reads the recipe slots of a Fujifilm camera you connect with a USB-C cable.',
           microphonePermission: false,
+        },
+      ],
+      [
+        'expo-media-library',
+        {
+          // Read-only: Match photos reads the settings in recent photos; nothing is saved.
+          photosPermission:
+            'Fuji Recipes reads the camera settings recorded in your photos to find the ones shot with your recipes, and lets you tag photos with them.',
+          savePhotosPermission: false,
+          isAccessMediaLocationEnabled: false,
+          granularPermissions: ['photo'],
         },
       ],
       ['./plugins/with-development-team', { appleTeamId: 'H69V293M7J' }],

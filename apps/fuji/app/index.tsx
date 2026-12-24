@@ -300,6 +300,16 @@ export default function Home(): React.JSX.Element {
         />
       </View>
 
+      <Card index={1} padded={false}>
+        <ListRow
+          leading={<IconTile name="photos" color="indigo" />}
+          title="Match photos to recipes"
+          subtitle="Find shots in your library by the settings your camera recorded"
+          onPress={() => router.push('/match')}
+          last
+        />
+      </Card>
+
       {recent.length > 0 ? (
         <Card title="Recent photos" index={1} padded={false}>
           <ScrollView
