@@ -332,6 +332,18 @@ export function applySettings(
   return { recipe: normalize(r), notes }
 }
 
+/**
+ * The answer's "set": missing means no changes, an object is the changes, and
+ * anything else (a list, a string) is an error, so the model is asked again
+ * rather than its changes being dropped without a word.
+ */
+export function readSet(value: unknown): Record<string, unknown> {
+  if (value === undefined || value === null) return {}
+  if (typeof value !== 'object' || Array.isArray(value))
+    throw new Error('"set" must be an object of settings, like {"highlight": -1}')
+  return { ...(value as Record<string, unknown>) }
+}
+
 /** Reads one model answer into a proposal; throws with what was wrong. */
 export function readAgentReply(text: string, base: Recipe, camera: CameraProfile): AgentProposal {
   const json = extractJson(text)
@@ -339,10 +351,7 @@ export function readAgentReply(text: string, base: Recipe, camera: CameraProfile
     throw new Error('the answer was not a JSON object')
   const o = json as { reply?: unknown; set?: unknown }
   const reply = typeof o.reply === 'string' ? o.reply.trim() : ''
-  const set =
-    typeof o.set === 'object' && o.set !== null && !Array.isArray(o.set)
-      ? (o.set as Record<string, unknown>)
-      : {}
+  const set = readSet(o.set)
   if (reply === '' && Object.keys(set).length === 0) throw new Error('the answer was empty')
 
   const { recipe, notes } = applySettings(base, set, camera)

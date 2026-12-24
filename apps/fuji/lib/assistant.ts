@@ -1,5 +1,6 @@
 import {
   STARTER_RECIPES,
+  normalize,
   runAgent,
   runStudio,
   studioByRules,
@@ -31,6 +32,8 @@ export interface ChatMessage {
   text: string
   /** The change the assistant proposed with this message, until accepted or dismissed. */
   proposal?: AgentProposal
+  /** The recipe the proposal was made from, to tell when it has gone out of date. */
+  base?: Recipe
   /** In the studio: the new recipe written with this message. */
   draft?: StudioProposal
   /** What became of the proposal or draft. */
@@ -114,9 +117,31 @@ function turns(messages: readonly ChatMessage[]): AgentTurn[] {
   return messages.filter((m) => m.error !== true).map((m) => ({ role: m.role, text: m.text }))
 }
 
+/**
+ * A count per chat, bumped when the chat is cleared. An answer still on its way
+ * when the chat was cleared sees a different count and is dropped, instead of
+ * bringing the cleared conversation back.
+ */
+const epochs = new Map<string, number>()
+const epochOf = (chat: string): number => epochs.get(chat) ?? 0
+/** The chat whose answer is being written, if any. */
+let running: string | undefined
+
+/** True when the recipe changed since the proposal was made; applying it would undo that. */
+export function isStale(message: ChatMessage, current: Recipe): boolean {
+  return (
+    message.base !== undefined &&
+    JSON.stringify(normalize(message.base)) !== JSON.stringify(normalize(current))
+  )
+}
+
 export const useAssistant = create<AssistantState>((set, get) => {
   const append = (recipeId: string, message: ChatMessage): void =>
     set((s) => ({ chats: { ...s.chats, [recipeId]: [...(s.chats[recipeId] ?? []), message] } }))
+  /** Appends the answer only if its chat wasn't cleared while it was being written. */
+  const answer = (chat: string, epoch: number, message: ChatMessage): void => {
+    if (epochOf(chat) === epoch) append(chat, message)
+  }
 
   return {
     status: 'checking',
@@ -153,27 +178,30 @@ export const useAssistant = create<AssistantState>((set, get) => {
       const text = request.trim()
       if (text === '' || get().busy) return
       const history = turns(get().chats[recipeId] ?? [])
+      const epoch = epochOf(recipeId)
       append(recipeId, { id: msgId(), role: 'user', text })
+      running = recipeId
       set({ busy: true })
       try {
         const proposal =
           get().status === 'available'
             ? await runAgent(model, { recipe, request: text, history, camera })
             : suggestByRules(recipe, text, camera)
-        append(recipeId, {
+        answer(recipeId, epoch, {
           id: msgId(),
           role: 'assistant',
           text: proposal.reply,
-          ...(proposal.changes.length > 0 ? { proposal } : {}),
+          ...(proposal.changes.length > 0 ? { proposal, base: recipe } : {}),
         })
       } catch (e) {
-        append(recipeId, {
+        answer(recipeId, epoch, {
           id: msgId(),
           role: 'assistant',
           text: e instanceof Error ? e.message : String(e),
           error: true,
         })
       } finally {
+        running = undefined
         set({ busy: false })
       }
     },
@@ -184,7 +212,9 @@ export const useAssistant = create<AssistantState>((set, get) => {
       const messages = get().chats[STUDIO] ?? []
       const history = turns(messages)
       const draft = currentDraft(messages)?.draft?.recipe
+      const epoch = epochOf(STUDIO)
       append(STUDIO, { id: msgId(), role: 'user', text })
+      running = STUDIO
       set({ busy: true })
       try {
         const req = {
@@ -197,15 +227,16 @@ export const useAssistant = create<AssistantState>((set, get) => {
         }
         const result =
           get().status === 'available' ? await runStudio(model, req) : studioByRules(req)
-        append(STUDIO, { id: msgId(), role: 'assistant', text: result.reply, draft: result })
+        answer(STUDIO, epoch, { id: msgId(), role: 'assistant', text: result.reply, draft: result })
       } catch (e) {
-        append(STUDIO, {
+        answer(STUDIO, epoch, {
           id: msgId(),
           role: 'assistant',
           text: e instanceof Error ? e.message : String(e),
           error: true,
         })
       } finally {
+        running = undefined
         set({ busy: false })
       }
     },
@@ -220,11 +251,15 @@ export const useAssistant = create<AssistantState>((set, get) => {
         },
       })),
 
-    clear: (recipeId) =>
+    clear: (recipeId) => {
+      epochs.set(recipeId, epochOf(recipeId) + 1)
+      // Stop the model if it is answering in this chat; its reply would be dropped anyway.
+      if (running === recipeId) native()?.cancel()
       set((s) => {
         const { [recipeId]: _gone, ...rest } = s.chats
         return { chats: rest }
-      }),
+      })
+    },
   }
 })
 

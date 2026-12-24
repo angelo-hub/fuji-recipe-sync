@@ -36,7 +36,7 @@ function same(a: Recipe, b: Recipe): boolean {
 /**
  * Appends a version for `recipe`. When there is no history yet, `previous` (the
  * recipe before this save) becomes the first, `original` version. Saving a recipe
- * identical to the newest version adds nothing. Past HISTORY_MAX the oldest
+ * identical to the newest version adds nothing, unless it is a restore. Past HISTORY_MAX the oldest
  * versions after the first are dropped, so the starting point is never lost.
  */
 export function commitVersion(
@@ -50,7 +50,9 @@ export function commitVersion(
     out.push({ id: `${meta.id}-0`, at: meta.at, recipe: normalize(previous), author: 'original' })
   }
   const last = out[out.length - 1]
-  if (last !== undefined && same(last.recipe, recipe)) return out
+  // A save that changes nothing adds nothing, except a restore: restoring an
+  // older version equal to the current one is still recorded, as promised.
+  if (last !== undefined && meta.author !== 'restore' && same(last.recipe, recipe)) return out
   out.push({
     id: meta.id,
     at: meta.at,
@@ -103,4 +105,16 @@ export function forkName(name: string, taken: readonly string[]): string {
     if (!used.has(cameraName(candidate).toLowerCase())) return candidate
   }
   return `${base} copy`
+}
+
+/**
+ * `name` if the camera would show it differently from every name in `taken`
+ * (first 14 characters, case ignored), otherwise a numbered fork name of it.
+ * Names may be longer than the camera keeps; only what it shows must differ.
+ */
+export function uniqueName(name: string, taken: readonly string[]): string {
+  const trimmed = name.trim()
+  const shown = cameraName(trimmed).toLowerCase()
+  const clash = shown === '' || taken.some((t) => cameraName(t).toLowerCase() === shown)
+  return clash ? forkName(trimmed === '' ? 'New recipe' : trimmed, taken) : trimmed
 }

@@ -192,12 +192,18 @@ const OUTCOME: Record<NonNullable<ChatMessage['outcome']>, string> = {
 export function ProposalCard({
   proposal,
   outcome,
+  stale = false,
   onApply,
   onFork,
   onDismiss,
 }: {
   proposal: AgentProposal
   outcome: ChatMessage['outcome']
+  /**
+   * The recipe changed since this was proposed (another change was applied).
+   * Applying it would undo that, so only Save as fork is offered.
+   */
+  stale?: boolean
   onApply: () => void
   onFork: () => void
   onDismiss: () => void
@@ -245,21 +251,32 @@ export function ProposalCard({
           </Text>
         </Animated.View>
       ) : (
-        <View className="flex-row items-center gap-2 px-3 pb-3 pt-1">
-          <Button title="Apply" onPress={onApply} className="flex-1" />
-          <Button title="Save as fork" variant="secondary" onPress={onFork} className="flex-1" />
-          <Pressable
-            onPress={() => {
-              haptic('toggle')
-              onDismiss()
-            }}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss"
-            className="h-[42px] w-[42px] items-center justify-center rounded-full active:bg-fill dark:active:bg-fill-dark"
-          >
-            <Icon name="close" size={16} color={system('gray')} />
-          </Pressable>
+        <View className="gap-2 px-3 pb-3 pt-1">
+          {stale ? (
+            <View className="flex-row items-start gap-1.5 px-1">
+              <Icon name="warning" size={13} color={system('orange')} />
+              <Text className="flex-1 text-footnote text-neutral-500 dark:text-neutral-400">
+                The recipe changed since this suggestion. Ask again to build on it, or save this as
+                a fork.
+              </Text>
+            </View>
+          ) : null}
+          <View className="flex-row items-center gap-2">
+            {stale ? null : <Button title="Apply" onPress={onApply} className="flex-1" />}
+            <Button title="Save as fork" variant="secondary" onPress={onFork} className="flex-1" />
+            <Pressable
+              onPress={() => {
+                haptic('toggle')
+                onDismiss()
+              }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss"
+              className="h-[42px] w-[42px] items-center justify-center rounded-full active:bg-fill dark:active:bg-fill-dark"
+            >
+              <Icon name="close" size={16} color={system('gray')} />
+            </Pressable>
+          </View>
         </View>
       )}
     </View>

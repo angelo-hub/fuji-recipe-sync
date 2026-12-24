@@ -151,7 +151,7 @@ export default function HistoryScreen(): React.JSX.Element {
       .fork(
         item.id,
         { ...v.recipe, name: item.recipe.name },
-        { note: `Forked from ${item.recipe.name} (${when(v.at)})` },
+        { note: `Forked from ${item.recipe.name} (${when(v.at)})`, versionId: v.id },
       )
     if (newId === null) {
       showToast('The library is full (32 recipes)', 'error')

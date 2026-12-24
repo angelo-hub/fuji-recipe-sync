@@ -2,6 +2,7 @@ import {
   applySettings,
   extractJson,
   generateWithRetry,
+  readSet,
   settingsGuide,
   type AgentTurn,
   type LanguageModel,
@@ -17,7 +18,7 @@ import {
 } from './recipe.ts'
 import { suggestByRules } from './rules.ts'
 import { parseRecipe } from './validate.ts'
-import { diffRecipes, forkName, type RecipeChange } from './versions.ts'
+import { diffRecipes, uniqueName, type RecipeChange } from './versions.ts'
 
 // The studio: the assistant that writes new recipes, with your library and the
 // starter recipes as references. A small on-device model can't hold 32 recipes
@@ -173,11 +174,9 @@ export function studioPrompt(
 
 const key = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
-/** A name that no recipe in `taken` uses on the camera; adds a number when needed. */
+/** A name that no recipe in `taken` shows the same on the camera; adds a number when needed. */
 function freshName(name: string, taken: readonly string[]): string {
-  const used = new Set(taken.map((t) => key(t.slice(0, CAMERA_NAME_MAX))))
-  const base = name.trim().slice(0, CAMERA_NAME_MAX).trim() || 'New recipe'
-  return used.has(key(base)) ? forkName(base, taken) : base
+  return uniqueName(name, taken)
 }
 
 export interface StudioRequest {
@@ -204,10 +203,7 @@ export function readStudioReply(
   if (typeof json !== 'object' || json === null || Array.isArray(json))
     throw new Error('the answer was not a JSON object')
   const o = json as { reply?: unknown; name?: unknown; base?: unknown; set?: unknown }
-  const set =
-    typeof o.set === 'object' && o.set !== null && !Array.isArray(o.set)
-      ? { ...(o.set as Record<string, unknown>) }
-      : {}
+  const set = readSet(o.set)
   delete set.name
 
   let start: Recipe

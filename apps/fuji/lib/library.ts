@@ -4,6 +4,7 @@ import {
   commitVersion,
   forkName,
   normalize,
+  uniqueName,
   type ForkOrigin,
   type Recipe,
   type RecipeVersion,
@@ -60,7 +61,14 @@ interface LibraryState {
    * Copies a recipe into a new library entry, optionally with changes, right after
    * the original. Returns the new id, or null when the library is full.
    */
-  fork: (id: string, recipe?: Recipe, meta?: SaveMeta) => string | null
+  fork: (
+    id: string,
+    recipe?: Recipe,
+    meta?: SaveMeta & {
+      /** The version the fork copies; the newest when forking the current recipe. */
+      versionId?: string
+    },
+  ) => string | null
   /**
    * Adds a recipe the assistant wrote, with its first version and, when it
    * started from one of yours, where it came from. Null when the library is full.
@@ -129,13 +137,15 @@ export const useLibrary = create<LibraryState>((set, get) => {
       const source = items[from]
       if (source === undefined || items.length >= LIBRARY_MAX) return null
       const base = normalize(recipe ?? source.recipe)
+      const taken = items.map((i) => i.recipe.name)
+      // A name the caller chose (the assistant's) is kept only if the camera
+      // would show it distinctly; otherwise it gets a number like any fork.
       const name =
         recipe !== undefined && recipe.name !== source.recipe.name
-          ? recipe.name
-          : forkName(
-              source.recipe.name,
-              items.map((i) => i.recipe.name),
-            )
+          ? uniqueName(recipe.name, taken)
+          : forkName(source.recipe.name, taken)
+      const latest = source.versions?.[source.versions.length - 1]?.id
+      const versionId = meta?.versionId ?? latest
       const forked = { ...base, name }
       const newIdValue = newId()
       const at = Date.now()
@@ -146,9 +156,7 @@ export const useLibrary = create<LibraryState>((set, get) => {
         forkedFrom: {
           id: source.id,
           name: source.recipe.name,
-          ...(source.versions?.length
-            ? { versionId: source.versions[source.versions.length - 1]!.id }
-            : {}),
+          ...(versionId !== undefined ? { versionId } : {}),
         },
         versions: commitVersion([], forked, {
           id: newId(),

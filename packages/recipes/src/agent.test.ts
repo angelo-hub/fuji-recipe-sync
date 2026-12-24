@@ -17,6 +17,7 @@ import {
   diffRecipes,
   forkName,
   HISTORY_MAX,
+  uniqueName,
   type RecipeVersion,
 } from './versions.ts'
 
@@ -52,6 +53,18 @@ describe('versions', () => {
     expect(commitVersion(h, { ...base }, meta('b'))).toHaveLength(1)
   })
 
+  it('records a restore even when it matches the current recipe', () => {
+    const a = { ...base, highlight: -1 }
+    let h = commitVersion([], a, meta('a'), base)
+    h = commitVersion(h, { ...a, highlight: 1 }, meta('b'))
+    h = commitVersion(h, a, meta('c'))
+    expect(
+      commitVersion(h, a, meta('d', 'restore'))
+        .map((v) => v.author)
+        .at(-1),
+    ).toBe('restore')
+  })
+
   it('drops the oldest versions but never the first', () => {
     let h: RecipeVersion[] = []
     for (let i = 0; i < HISTORY_MAX + 5; i++)
@@ -74,6 +87,13 @@ describe('versions', () => {
       'Color',
     ])
     expect(changes.find((c) => c.label === 'Color')!.to).toBe('')
+  })
+
+  it('keeps a supplied name only when the camera shows it distinctly', () => {
+    expect(uniqueName('Velvia Pop', ['Kodachrome'])).toBe('Velvia Pop')
+    expect(uniqueName('kodachrome', ['Kodachrome'])).toBe('kodachrome 2')
+    // Same first 14 characters on the camera.
+    expect(uniqueName('Classic Negative B', ['Classic Negative A'])).toBe('Classic Nega 2')
   })
 
   it('names forks so they stay distinct on the camera', () => {
@@ -141,6 +161,12 @@ describe('reading model answers', () => {
     expect(p.reply).toBe('Warmer and softer.')
     expect(p.changes.map((c) => c.label)).toEqual(['White balance', 'Highlight'])
     expect(p.recipe.highlight).toBe(-1)
+  })
+
+  it('rejects a set that is not an object, so the model is asked again', () => {
+    expect(() =>
+      readAgentReply('{"reply": "Warmed it.", "set": [{"wb_shift": [4, -6]}]}', base, xm5),
+    ).toThrow(/"set" must be an object/)
   })
 
   it('allows an answer with no changes', () => {

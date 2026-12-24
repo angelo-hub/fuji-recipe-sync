@@ -8,6 +8,7 @@ import {
   NO_MESSAGES,
   STARTERS,
   assistantMode,
+  isStale,
   useAssistant,
   type ChatMessage,
 } from '@/lib/assistant'
@@ -104,7 +105,7 @@ export default function AssistantScreen(): React.JSX.Element {
     useAssistant.getState().settle(item.id, m.id, outcome)
 
   const apply = (m: ChatMessage): void => {
-    if (m.proposal === undefined) return
+    if (m.proposal === undefined || isStale(m, item.recipe)) return
     useLibrary.getState().update(item.id, m.proposal.recipe, { author: 'assistant', note: m.text })
     settle(m, 'applied')
     haptic('success')
@@ -198,6 +199,7 @@ export default function AssistantScreen(): React.JSX.Element {
                     <ProposalCard
                       proposal={m.proposal}
                       outcome={m.outcome}
+                      stale={isStale(m, item.recipe)}
                       onApply={() => apply(m)}
                       onFork={() => fork(m)}
                       onDismiss={() => settle(m, 'dismissed')}
