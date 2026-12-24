@@ -151,19 +151,19 @@ function ChangeRow({
   const film = label === 'Film simulation'
   return (
     <View
-      className={`gap-1.5 py-2.5 ${last ? '' : 'border-b border-neutral-200 dark:border-neutral-800'}`}
+      className={`flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 ${
+        last ? '' : 'border-b border-neutral-200 dark:border-neutral-800'
+      }`}
     >
-      <Text className="text-label font-semibold uppercase tracking-caps text-neutral-500 dark:text-neutral-400">
-        {label}
-      </Text>
-      <View className="flex-row flex-wrap items-center gap-2">
-        {film && isFilm(from) ? <FilmSwatch film={from} size={18} /> : null}
-        <Text className="text-subhead text-neutral-500 line-through dark:text-neutral-500">
+      <Text className="text-subhead text-neutral-700 dark:text-neutral-300">{label}</Text>
+      <View className="flex-shrink flex-row flex-wrap items-center justify-end gap-1.5">
+        {film && isFilm(from) ? <FilmSwatch film={from} size={16} /> : null}
+        <Text className="text-subhead text-neutral-500 dark:text-neutral-400">
           {from || 'Not used'}
         </Text>
-        <Icon name="arrowRight" size={13} color={system('gray')} />
+        <Icon name="arrowRight" size={12} color={system('gray')} />
         <View className="flex-row items-center gap-1.5 rounded-full bg-accent-50 px-2.5 py-0.5 dark:bg-accent-900">
-          {film && isFilm(to) ? <FilmSwatch film={to} size={16} /> : null}
+          {film && isFilm(to) ? <FilmSwatch film={to} size={14} /> : null}
           <Text className="text-subhead font-semibold text-accent-700 dark:text-accent-200">
             {to || 'Not used'}
           </Text>
@@ -198,7 +198,7 @@ export function ProposalCard({
   const n = proposal.changes.length
   return (
     <View
-      className={`max-w-[92%] self-start overflow-hidden rounded-3xl bg-card shadow-raised dark:bg-card-dark ${
+      className={`self-stretch overflow-hidden rounded-3xl bg-card shadow-raised dark:bg-card-dark ${
         outcome === 'dismissed' ? 'opacity-50' : ''
       }`}
     >
