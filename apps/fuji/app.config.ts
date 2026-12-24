@@ -9,6 +9,11 @@ import type { ConfigContext, ExpoConfig } from 'expo/config'
 //  - Android: react-native-fuji-link's manifest declares BLUETOOTH_SCAN /
 //    BLUETOOTH_CONNECT (API 31+) and the legacy BLUETOOTH + location permissions
 //    (API 30 and older); they merge into the app manifest at build time.
+//
+// Reading the camera over USB-C (Labs) uses ImageCaptureCore on iOS. It asks for
+// camera control with NSCameraUsageDescription (set through expo-image-picker's
+// cameraPermission below); without it iOS declines at once, with no prompt.
+// The app never uses the phone's own cameras.
 
 const BUNDLE_ID = 'io.github.angelohub.fujirecipes'
 
@@ -54,7 +59,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           // The system photo picker needs no library access; this text is shown
           // only if a later feature asks for it.
           photosPermission: 'Fuji Recipes lets you tag photos with the recipe you shot them with.',
-          cameraPermission: false,
+          // NSCameraUsageDescription: USB-C camera control (see the top). false
+          // would delete the key, and iOS then declines camera control silently.
+          cameraPermission:
+            'Fuji Recipes reads the recipe slots of a Fujifilm camera you connect with a USB-C cable.',
           microphonePermission: false,
         },
       ],
