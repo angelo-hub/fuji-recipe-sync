@@ -23,13 +23,15 @@ export interface ScannedPhoto {
 
 export interface ScanResult {
   matched: ScannedPhoto[]
-  /** Fuji photos whose look fits no recipe in the library. */
-  unmatched: number
-  /** Photos without Fuji settings (other cameras, screenshots, stripped edits). */
+  /** Fuji photos whose look fits no recipe in the library (no candidates); can be saved as recipes. */
+  unmatched: ScannedPhoto[]
+  /** Read, but without Fuji settings (other cameras, stripped edits). */
   other: number
+  /** Not read: the filename isn't a Fujifilm one (iPhone shots, screenshots). */
+  skipped: number
   /** "limited" when the user shared only some photos. */
   access: 'all' | 'limited'
-  /** Photos read so far, of how many in the range. */
+  /** Photos read so far, of how many to read. */
   scanned: number
   total: number
   /** Stopped early by Cancel; the counts cover what was read. */
@@ -38,12 +40,21 @@ export interface ScanResult {
 
 export interface ScanOptions {
   days: number
+  /** Read every photo in the range, not only those with Fujifilm filenames (for renamed files). */
+  allPhotos?: boolean
   onProgress?: (scanned: number, total: number) => void
-  /** Called with each match as it's found, so results can show while scanning. */
-  onMatch?: (photo: ScannedPhoto) => void
+  /** Called with each Fuji photo as it's read, matched or not, so results show while scanning. */
+  onPhoto?: (photo: ScannedPhoto) => void
   /** Set `cancelled` to stop after the photo being read. */
   signal?: { cancelled: boolean }
 }
+
+/**
+ * Fujifilm's default file names: DSCF0001 (sRGB) or _DSF0001 (Adobe RGB), as
+ * JPEG, RAF or HEIF. Photos may add " 2" and the like on import.
+ */
+const FUJI_NAME = /^(DSCF|_DSF)\d{4}.*\.(jpe?g|raf|hif|heif)$/i
+export const isFujiName = (filename: string): boolean => FUJI_NAME.test(filename)
 
 function readHead(uri: string): Uint8Array {
   // Read-only: library files can't be opened for writing (the default mode).
@@ -96,17 +107,22 @@ export async function scanLibrary(
   const perm = await MediaLibrary.requestPermissionsAsync(false, ['photo'])
   if (!perm.granted) throw new ScanDenied('Photo library access is off for this app')
   const since = Date.now() - opts.days * 24 * 60 * 60 * 1000
-  const assets = await new MediaLibrary.Query()
+  // Names and sizes come from the photo library's index in one call, without
+  // opening a file or downloading from iCloud, so the filter costs nothing.
+  const all = await new MediaLibrary.Query()
     .eq(MediaLibrary.AssetField.MEDIA_TYPE, MediaLibrary.MediaType.IMAGE)
     .gte(MediaLibrary.AssetField.CREATION_TIME, since)
     .orderBy({ key: MediaLibrary.AssetField.CREATION_TIME, ascending: false })
-    .limit(500)
-    .exe()
+    .limit(2000)
+    .exeForMetadata()
+  const assets =
+    opts.allPhotos === true ? all : all.filter((a) => a.filename !== null && isFujiName(a.filename))
 
   const result: ScanResult = {
     matched: [],
-    unmatched: 0,
+    unmatched: [],
     other: 0,
+    skipped: all.length - assets.length,
     access: perm.accessPrivileges === 'limited' ? 'limited' : 'all',
     scanned: 0,
     total: assets.length,
@@ -119,15 +135,16 @@ export async function scanLibrary(
       result.cancelled = true
       break
     }
-    const asset = assets[i]!
+    const meta = assets[i]!
     result.scanned = i + 1
     try {
-      const [uri, filename, width, height] = await Promise.all([
-        asset.getUri(),
-        asset.getFilename(),
-        asset.getWidth(),
-        asset.getHeight(),
-      ])
+      const asset = new MediaLibrary.Asset(meta.id)
+      const uri = await asset.getUri()
+      const filename = meta.filename ?? (await asset.getFilename())
+      const [width, height] =
+        meta.width !== null && meta.height !== null
+          ? [meta.width, meta.height]
+          : await Promise.all([asset.getWidth(), asset.getHeight()])
       const head = readHead(uri)
       const shot = readFujiShot(head)
       if (shot === null) {
@@ -139,29 +156,28 @@ export async function scanLibrary(
         // What the camera recorded, for checking the parser against real files.
         const { tags, ...look } = shot
         console.log(
-          `[scan] ${filename} ${uri.split('.').pop()} → ${candidates[0]?.item.recipe.name ?? 'no match'}`,
+          `[scan] ${filename} → ${candidates[0]?.item.recipe.name ?? 'no match'}`,
           JSON.stringify(look),
           candidates.map(
             (c) =>
               `${c.item.recipe.name}:${c.match.kind}:${c.match.diffs.map((d) => `${d.label} ${d.want}→${d.got}`).join(',')}`,
           ),
         )
-        if (logged++ < 3) console.log(`[scan] ${filename} tags`, JSON.stringify(tags))
-      }
-      if (candidates.length === 0) {
-        result.unmatched++
-        continue
+        // Raw tags for the first few, and for any photo with a value the tables don't know.
+        if (logged++ < 3 || shot.unknown !== undefined)
+          console.log(`[scan] ${filename} tags`, JSON.stringify(tags))
       }
       const found: ScannedPhoto = {
-        photo: { assetId: asset.id, uri: displayUri(asset.id, uri, head), width, height },
+        photo: { assetId: meta.id, uri: displayUri(meta.id, uri, head), width, height },
         filename,
         shot,
         candidates,
       }
-      result.matched.push(found)
-      opts.onMatch?.(found)
+      if (candidates.length === 0) result.unmatched.push(found)
+      else result.matched.push(found)
+      opts.onPhoto?.(found)
     } catch (e) {
-      if (__DEV__) console.log('[scan] skipped', asset.id, e instanceof Error ? e.message : e)
+      if (__DEV__) console.log('[scan] skipped', meta.id, e instanceof Error ? e.message : e)
       result.other++
     } finally {
       opts.onProgress?.(i + 1, assets.length)

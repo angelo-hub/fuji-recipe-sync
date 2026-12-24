@@ -3,10 +3,11 @@ import {
   describe,
   sameSettings,
   summary,
+  uniqueName,
   type Recipe,
   type Slot,
 } from '@fuji-sync/recipes'
-import { Stack, useLocalSearchParams } from 'expo-router'
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
 import React, { useState } from 'react'
 import { ActivityIndicator, Alert, ScrollView, Text, View } from 'react-native'
 
@@ -22,7 +23,8 @@ import { ListRow } from '@/ui/ListRow'
 
 // One custom slot: what the camera holds now, and the library to pick a recipe
 // from. Writing goes phone → remote (Bluetooth) → camera (USB); the remote
-// reads every value back and keeps the old slot contents for Undo.
+// reads every value back and keeps the old slot contents for Undo. A slot
+// whose settings aren't in the library can be saved to it.
 
 const STEP_LABELS: Record<string, string> = {
   check: 'Checking the camera',
@@ -42,7 +44,25 @@ export default function SlotScreen(): React.JSX.Element {
   const [writing, setWriting] = useState<string | null>(null)
   const [step, setStep] = useState('')
 
+  const router = useRouter()
   const current = content?.recipe ?? null
+  const inLibrary = current !== null && items.some((i) => sameSettings(i.recipe, current))
+
+  const saveToLibrary = (recipe: Recipe): void => {
+    const library = useLibrary.getState()
+    const name = uniqueName(
+      recipe.name,
+      library.items.map((i) => i.recipe.name),
+    )
+    const id = library.add({ ...recipe, name })
+    if (id === null) {
+      showToast('Your library is full. Remove a recipe to save this one.', 'error')
+      return
+    }
+    haptic('success')
+    showToast(`Saved "${cameraName(name)}" to your library`, 'success')
+    router.push({ pathname: '/recipe/[id]', params: { id } })
+  }
 
   const write = async (recipe: Recipe): Promise<void> => {
     setWriting(recipe.name)
@@ -132,6 +152,19 @@ export default function SlotScreen(): React.JSX.Element {
                   </Text>
                 </View>
               ))}
+              {inLibrary ? (
+                <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
+                  These settings are already in your library.
+                </Text>
+              ) : (
+                <Button
+                  title="Save to library"
+                  variant="secondary"
+                  fullWidth
+                  disabled={writing !== null}
+                  onPress={() => saveToLibrary(current)}
+                />
+              )}
             </>
           ) : (
             <Text className="px-4 py-4 text-callout text-neutral-500 dark:text-neutral-400">

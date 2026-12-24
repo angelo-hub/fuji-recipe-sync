@@ -1,4 +1,5 @@
-import { create } from 'zustand'
+import { groupLooks, matchShot, uniqueName, type Look } from '@fuji-sync/recipes'
+import { create, type StoreApi, type UseBoundStore } from 'zustand'
 
 import { haptic } from '@/lib/haptics'
 import { useLibrary } from '@/lib/library'
@@ -9,7 +10,12 @@ import { showToast } from '@/lib/toast'
 // The Match photos scan, owned by a store rather than the screen: it keeps
 // running when you leave the screen, the home row shows its progress, and its
 // results and your selection wait until you tag them or scan again. Cancel stops
-// it after the photo being read and keeps what was found.
+// it after the photo being read and keeps what was found. Looks that match no
+// recipe can be saved as one, which moves their photos into the matches.
+//
+// The store lives on globalThis so Fast Refresh, which re-runs this module,
+// reattaches to a scan that is still running instead of starting a blank store
+// next to it.
 
 export type ScanPhase = 'idle' | 'scanning' | 'done' | 'denied'
 
@@ -20,90 +26,162 @@ interface MatchScanState {
   total: number
   /** Matches so far: grows while scanning, final when done. */
   matched: ScannedPhoto[]
+  /** Fuji photos that fit no recipe, grouped into looks on screen. */
+  unmatched: ScannedPhoto[]
+  /** Read every photo, not only Fujifilm file names. */
+  allPhotos: boolean
   /** Set once the scan ends (finished or cancelled). */
   result: ScanResult | null
   /** Asset ids ticked to be tagged. */
   selected: Set<string>
   setDays: (days: number) => void
+  setAllPhotos: (all: boolean) => void
   start: () => Promise<void>
   cancel: () => void
   toggle: (assetId: string) => void
   /** Tags the ticked photos; returns how many were added. */
   tag: () => number
+  /**
+   * Adds a look to the library as a recipe; its photos become exact matches,
+   * ticked. Returns the recipe's name, or null when the library is full.
+   */
+  saveLook: (look: Look<ScannedPhoto>) => string | null
   reset: () => void
 }
 
-let signal: { cancelled: boolean } | null = null
+interface Running {
+  signal: { cancelled: boolean } | null
+}
+const g = globalThis as {
+  __matchScan?: UseBoundStore<StoreApi<MatchScanState>>
+  __matchScanRun?: Running
+}
+const run: Running = (g.__matchScanRun ??= { signal: null })
+
+/** The scan's photos grouped by look; only the unmatched ones are passed in. */
+export const looksOf = (photos: ScannedPhoto[]): Look<ScannedPhoto>[] =>
+  groupLooks(photos, (p) => p.shot)
 
 const taggedAssets = (): Set<string> =>
   new Set(usePhotos.getState().photos.flatMap((p) => (p.asset ? [p.asset.id] : [])))
 
-export const useMatchScan = create<MatchScanState>((set, get) => ({
-  phase: 'idle',
-  days: 7,
-  scanned: 0,
-  total: 0,
-  matched: [],
-  result: null,
-  selected: new Set(),
-  setDays: (days) => set({ days }),
-  start: async () => {
-    if (get().phase === 'scanning') return
-    const mine = { cancelled: false }
-    signal = mine
-    const already = taggedAssets()
-    set({ phase: 'scanning', scanned: 0, total: 0, matched: [], result: null, selected: new Set() })
-    try {
-      const result = await scanLibrary(useLibrary.getState().items, {
-        days: get().days,
-        signal: mine,
-        onProgress: (scanned, total) => set({ scanned, total }),
-        onMatch: (found) =>
-          set((s) => {
-            // Exact matches not yet tagged start ticked.
-            const selected = new Set(s.selected)
-            if (found.candidates[0]!.match.kind === 'exact' && !already.has(found.photo.assetId))
-              selected.add(found.photo.assetId)
-            return { matched: [...s.matched, found], selected }
-          }),
+const createStore = (): UseBoundStore<StoreApi<MatchScanState>> =>
+  create<MatchScanState>((set, get) => ({
+    phase: 'idle',
+    days: 7,
+    scanned: 0,
+    total: 0,
+    matched: [],
+    unmatched: [],
+    allPhotos: false,
+    result: null,
+    selected: new Set(),
+    setDays: (days) => set({ days }),
+    setAllPhotos: (allPhotos) => set({ allPhotos }),
+    start: async () => {
+      if (get().phase === 'scanning') return
+      const mine = { cancelled: false }
+      run.signal = mine
+      const already = taggedAssets()
+      set({
+        phase: 'scanning',
+        scanned: 0,
+        total: 0,
+        matched: [],
+        unmatched: [],
+        result: null,
+        selected: new Set(),
       })
-      if (signal !== mine) return // a newer scan took over
-      set({ phase: 'done', result, matched: result.matched })
-      haptic(result.cancelled ? 'select' : 'success')
-    } catch (e) {
-      if (signal !== mine) return
-      if (e instanceof ScanDenied) set({ phase: 'denied' })
-      else {
-        set({ phase: 'idle' })
-        showToast(`Scan failed: ${e instanceof Error ? e.message : String(e)}`, 'error')
+      try {
+        const result = await scanLibrary(useLibrary.getState().items, {
+          days: get().days,
+          allPhotos: get().allPhotos,
+          signal: mine,
+          onProgress: (scanned, total) => set({ scanned, total }),
+          onPhoto: (found) =>
+            set((s) => {
+              if (found.candidates.length === 0) return { unmatched: [...s.unmatched, found] }
+              // Exact matches not yet tagged start ticked.
+              const selected = new Set(s.selected)
+              if (found.candidates[0]!.match.kind === 'exact' && !already.has(found.photo.assetId))
+                selected.add(found.photo.assetId)
+              return { matched: [...s.matched, found], selected }
+            }),
+        })
+        if (run.signal !== mine) return // a newer scan took over
+        set({ phase: 'done', result, matched: result.matched, unmatched: result.unmatched })
+        haptic(result.cancelled ? 'select' : 'success')
+      } catch (e) {
+        if (run.signal !== mine) return
+        if (e instanceof ScanDenied) set({ phase: 'denied' })
+        else {
+          set({ phase: 'idle' })
+          showToast(`Scan failed: ${e instanceof Error ? e.message : String(e)}`, 'error')
+        }
       }
-    }
-  },
-  cancel: () => {
-    if (signal !== null) signal.cancelled = true
-  },
-  toggle: (assetId) =>
-    set((s) => {
-      const selected = new Set(s.selected)
-      if (selected.has(assetId)) selected.delete(assetId)
-      else selected.add(assetId)
-      return { selected }
-    }),
-  tag: () => {
-    const { matched, selected } = get()
-    const n = usePhotos
-      .getState()
-      .tagLibrary(
-        matched
-          .filter((s) => selected.has(s.photo.assetId))
-          .map((s) => ({ recipeId: s.candidates[0]!.item.id, photo: s.photo })),
+    },
+    cancel: () => {
+      if (run.signal !== null) run.signal.cancelled = true
+    },
+    toggle: (assetId) =>
+      set((s) => {
+        const selected = new Set(s.selected)
+        if (selected.has(assetId)) selected.delete(assetId)
+        else selected.add(assetId)
+        return { selected }
+      }),
+    tag: () => {
+      const { matched, selected } = get()
+      const n = usePhotos
+        .getState()
+        .tagLibrary(
+          matched
+            .filter((s) => selected.has(s.photo.assetId))
+            .map((s) => ({ recipeId: s.candidates[0]!.item.id, photo: s.photo })),
+        )
+      set({ selected: new Set() })
+      return n
+    },
+    saveLook: (look) => {
+      const library = useLibrary.getState()
+      const name = uniqueName(
+        look.recipe.name,
+        library.items.map((i) => i.recipe.name),
       )
-    set({ selected: new Set() })
-    return n
-  },
-  reset: () => {
-    if (signal !== null) signal.cancelled = true
-    signal = null
-    set({ phase: 'idle', scanned: 0, total: 0, matched: [], result: null, selected: new Set() })
-  },
-}))
+      const id = library.add({ ...look.recipe, name })
+      if (id === null) return null
+      const item = useLibrary.getState().get(id)!
+      const moved = new Set(look.items.map((p) => p.photo.assetId))
+      const already = taggedAssets()
+      set((s) => {
+        const selected = new Set(s.selected)
+        const now = look.items.map((p) => {
+          const candidates = matchShot(p.shot, [item])
+          if (candidates[0]?.match.kind === 'exact' && !already.has(p.photo.assetId))
+            selected.add(p.photo.assetId)
+          return { ...p, candidates }
+        })
+        return {
+          matched: [...s.matched, ...now.filter((p) => p.candidates.length > 0)],
+          unmatched: s.unmatched.filter((p) => !moved.has(p.photo.assetId)),
+          selected,
+        }
+      })
+      return name
+    },
+    reset: () => {
+      if (run.signal !== null) run.signal.cancelled = true
+      run.signal = null
+      set({
+        phase: 'idle',
+        scanned: 0,
+        total: 0,
+        matched: [],
+        unmatched: [],
+        result: null,
+        selected: new Set(),
+      })
+    },
+  }))
+
+export const useMatchScan = (g.__matchScan ??= createStore())

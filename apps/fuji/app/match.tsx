@@ -1,3 +1,4 @@
+import { summary, type Look } from '@fuji-sync/recipes'
 import { Image } from 'expo-image'
 import { useRouter } from 'expo-router'
 import React, { useMemo } from 'react'
@@ -6,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { haptic } from '@/lib/haptics'
 import type { LibraryItem } from '@/lib/library'
-import { useMatchScan } from '@/lib/matchScan'
+import { looksOf, useMatchScan } from '@/lib/matchScan'
 import { usePhotos } from '@/lib/photos'
 import type { ScannedPhoto } from '@/lib/scan'
 import { showToast } from '@/lib/toast'
@@ -23,6 +24,7 @@ import { ProgressBar } from '@/ui/ProgressBar'
 // recorded and groups the shots under the recipe whose look they match. Exact
 // matches start selected; close ones (a setting or two tweaked on the camera)
 // show what differs and wait for a tap. Nothing is tagged until you confirm.
+// Looks that fit no recipe are listed below, each with Save to library.
 
 const RANGES = [
   { days: 7, label: 'Last 7 days' },
@@ -99,12 +101,78 @@ function PhotoTile({
   )
 }
 
+const LOOK_THUMBS = 6
+
+function LookCard({
+  look,
+  onSave,
+}: {
+  look: Look<ScannedPhoto>
+  onSave: () => void
+}): React.JSX.Element {
+  const shown = look.items.slice(0, LOOK_THUMBS)
+  const more = look.items.length - shown.length
+  return (
+    <Card padded={false}>
+      <View className="flex-row items-center gap-3 px-4 py-3">
+        <FilmCanister film={look.recipe.film} size={40} />
+        <View className="flex-1">
+          <Text className="text-headline font-semibold text-neutral-900 dark:text-neutral-100">
+            {look.recipe.film}
+          </Text>
+          <Text className="text-footnote text-neutral-500 dark:text-neutral-400" numberOfLines={2}>
+            {look.items.length} {look.items.length === 1 ? 'photo' : 'photos'} ·{' '}
+            {look.wbCustom !== undefined
+              ? summary(look.recipe)
+                  .split(' · ')
+                  .map((part, i) => (i === 1 ? `Custom WB ${look.wbCustom}` : part))
+                  .join(' · ')
+              : summary(look.recipe)}
+          </Text>
+        </View>
+      </View>
+      <View className="flex-row flex-wrap px-1">
+        {shown.map((s, i) => (
+          <View
+            key={s.photo.assetId}
+            style={{ width: '33.333%', aspectRatio: 1, padding: 1 }}
+            accessibilityLabel={s.filename}
+          >
+            <Image
+              source={{ uri: s.photo.uri }}
+              style={{ flex: 1, borderRadius: 6 }}
+              contentFit="cover"
+              recyclingKey={s.photo.assetId}
+            />
+            {more > 0 && i === shown.length - 1 ? (
+              <View className="absolute inset-[1px] items-center justify-center rounded-md bg-black/50">
+                <Text className="text-headline font-semibold text-white">+{more}</Text>
+              </View>
+            ) : null}
+          </View>
+        ))}
+      </View>
+      <View className="gap-2 p-3">
+        {look.wbCustom !== undefined ? (
+          <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
+            These were shot with Custom WB {look.wbCustom}. Photos don't record its colour
+            temperature, so the recipe keeps Auto: set the Kelvin in the recipe if you know it.
+          </Text>
+        ) : null}
+        <Button title="Save to library" variant="secondary" fullWidth onPress={onSave} />
+      </View>
+    </Card>
+  )
+}
+
 export default function MatchPhotos(): React.JSX.Element {
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const tagged = usePhotos((s) => s.photos)
-  const { phase, days, scanned, total, matched, result, selected } = useMatchScan()
-  const { setDays, start, cancel, toggle, tag } = useMatchScan.getState()
+  const { phase, days, allPhotos, scanned, total, matched, unmatched, result, selected } =
+    useMatchScan()
+  const { setDays, setAllPhotos, start, cancel, toggle, tag, saveLook } = useMatchScan.getState()
+  const looks = useMemo(() => looksOf(unmatched), [unmatched])
 
   const taggedAssets = useMemo(
     () => new Set(tagged.flatMap((p) => (p.asset ? [p.asset.id] : []))),
@@ -118,6 +186,16 @@ export default function MatchPhotos(): React.JSX.Element {
     haptic('success')
     showToast(n === 1 ? '1 photo tagged' : `${n} photos tagged`, 'success')
     router.back()
+  }
+
+  const save = (look: Look<ScannedPhoto>): void => {
+    const name = saveLook(look)
+    if (name === null) {
+      showToast('Your library is full. Remove a recipe to save this one.', 'error')
+      return
+    }
+    haptic('success')
+    showToast(`Saved “${name}”. Its photos are ticked to tag.`, 'success')
   }
 
   return (
@@ -140,10 +218,13 @@ export default function MatchPhotos(): React.JSX.Element {
             <View className="gap-2">
               <View className="flex-row items-baseline justify-between">
                 <Text className="text-subhead font-semibold text-neutral-900 dark:text-neutral-100">
-                  {total > 0 ? `Reading ${scanned} of ${total}` : 'Looking for photos…'}
+                  {total > 0
+                    ? `Reading ${scanned} of ${total}${allPhotos ? '' : ' Fujifilm photos'}`
+                    : 'Looking for photos…'}
                 </Text>
                 <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
-                  {matched.length} {matched.length === 1 ? 'match' : 'matches'}
+                  {matched.length} {matched.length === 1 ? 'match' : 'matches'} · {looks.length} new{' '}
+                  {looks.length === 1 ? 'look' : 'looks'}
                 </Text>
               </View>
               <ProgressBar value={total > 0 ? scanned / total : null} />
@@ -164,6 +245,19 @@ export default function MatchPhotos(): React.JSX.Element {
                   />
                 ))}
               </View>
+              <View className="flex-row flex-wrap gap-2">
+                <Chip
+                  label="Fujifilm files"
+                  selected={!allPhotos}
+                  onPress={() => setAllPhotos(false)}
+                />
+                <Chip label="All photos" selected={allPhotos} onPress={() => setAllPhotos(true)} />
+              </View>
+              <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
+                {allPhotos
+                  ? 'Reads every photo in the range. Slower; use it if you renamed files on the camera.'
+                  : 'Reads only DSCF and _DSF files, the names Fujifilm cameras give photos.'}
+              </Text>
               <Button
                 title={phase === 'done' ? 'Scan again' : 'Scan photos'}
                 variant={phase === 'done' ? 'secondary' : 'primary'}
@@ -190,8 +284,9 @@ export default function MatchPhotos(): React.JSX.Element {
         {result !== null ? (
           <Text className="px-1 text-footnote text-neutral-500 dark:text-neutral-400">
             {result.cancelled ? `Stopped after ${result.scanned} of ${result.total}. ` : ''}
-            {result.matched.length} photos match recipes · {result.unmatched} Fuji photos fit none ·{' '}
-            {result.other} from other cameras or without settings
+            {matched.length} match recipes · {unmatched.length} fit none
+            {result.other > 0 ? ` · ${result.other} without Fujifilm settings` : ''}
+            {result.skipped > 0 ? ` · ${result.skipped} from other cameras skipped` : ''}
             {result.access === 'limited'
               ? '. Only the photos you shared with the app were checked.'
               : ''}
@@ -231,6 +326,23 @@ export default function MatchPhotos(): React.JSX.Element {
             </Card>
           )
         })}
+
+        {looks.length > 0 ? (
+          <View className="gap-3">
+            <View className="px-1">
+              <Text className="text-title3 font-semibold text-neutral-900 dark:text-neutral-100">
+                Not in your library
+              </Text>
+              <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
+                Looks your camera recorded that fit no recipe. Save one to add it as a recipe and
+                tag its photos.
+              </Text>
+            </View>
+            {looks.map((look) => (
+              <LookCard key={look.key} look={look} onSave={() => save(look)} />
+            ))}
+          </View>
+        ) : null}
       </ScrollView>
 
       {phase === 'done' && matched.length > 0 ? (

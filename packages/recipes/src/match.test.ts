@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { readFujiShot, type FujiShot } from './fujiExif.ts'
-import { compareShot, matchShot } from './match.ts'
+import { compareShot, groupLooks, matchShot } from './match.ts'
 import type { Recipe } from './recipe.ts'
 
 // A minimal Fujifilm JPEG built in memory: SOI, an APP1 "Exif" segment with a
@@ -194,5 +194,50 @@ describe('compareShot', () => {
       { id: 'other', recipe: { ...CINESTILL, film: 'Eterna' as const } },
     ]
     expect(matchShot(shot, items).map((c) => c.item.id)).toEqual(['exact', 'tweaked'])
+  })
+})
+
+describe('custom white balance', () => {
+  // Custom WB 1 (0xF00), as the X-M5 records it.
+  const notes = CINESTILL_NOTES.filter(([t]) => t !== 0x1002 && t !== 0x1005)
+  const shot = readFujiShot(fujiJpeg([...notes, [0x1002, 3, [0xf00]]])) as FujiShot
+
+  it('reads the custom slot, not an unknown value', () => {
+    expect(shot.wb_custom).toBe(1)
+    expect(shot.wb).toBeUndefined()
+    expect(shot.unknown).toBeUndefined()
+  })
+
+  it('leaves white balance out of the comparison', () => {
+    expect(compareShot(shot, CINESTILL)?.kind).toBe('exact')
+  })
+})
+
+describe('groupLooks', () => {
+  const shot = readFujiShot(fujiJpeg(CINESTILL_NOTES)) as FujiShot
+
+  it('writes each look as a recipe that matches its photos', () => {
+    const shots = [
+      { ...shot, iso: 6400 },
+      { ...shot, iso: 200, dr: 100 as const }, // DR400 can't go that low
+      { ...shot, shadow: 2 },
+    ]
+    const looks = groupLooks(shots, (s) => s)
+    expect(looks.map((l) => l.items.length)).toEqual([2, 1])
+    const recipe = looks[0]!.recipe
+    expect(recipe).toEqual({ ...CINESTILL, name: 'Classic Neg' })
+    for (const s of looks[0]!.items) expect(compareShot(s, recipe)?.kind).toBe('exact')
+  })
+
+  it('leaves the colour-only settings out of a monochrome look', () => {
+    const mono = { ...shot, film: 'Acros' as const }
+    const [look] = groupLooks([mono], (s) => s)
+    expect(look?.recipe.color_chrome).toBeUndefined()
+    expect(look?.recipe.wb_shift).toBeUndefined()
+  })
+
+  it('keeps DR alone when the camera chose it', () => {
+    const [look] = groupLooks([{ ...shot, dr_setting: 'auto' as const }], (s) => s)
+    expect(look?.recipe.dr).toBe(0)
   })
 })

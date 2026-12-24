@@ -21,6 +21,8 @@ export interface FujiShot {
   color_chrome?: Level
   fx_blue?: Level
   wb?: WhiteBalance
+  /** Custom white balance 1–5: the photo holds the slot, not its colour temperature. */
+  wb_custom?: number
   wb_shift?: [number, number]
   highlight?: number
   shadow?: number
@@ -35,6 +37,8 @@ export interface FujiShot {
   dr_priority?: boolean
   /** Every MakerNote entry, keyed "0x1401", for checking new bodies and firmware. */
   tags: Record<string, number | number[] | string>
+  /** Known tags whose value isn't in the tables (a new body, firmware or setting). */
+  unknown?: Record<string, number>
 }
 
 // ---------------------------------------------------------------- byte reading
@@ -285,6 +289,10 @@ export function readFujiShot(bytes: Uint8Array): FujiShot | null {
 
   const g = (t: number): number | undefined => num(notes.get(t))
   const shot: FujiShot = { tags: {} }
+  const unknown = (t: number, v: number | undefined, table: Record<number, unknown>): void => {
+    if (v === undefined || v in table) return
+    shot.unknown = { ...shot.unknown, [`0x${t.toString(16).padStart(4, '0')}`]: v }
+  }
   for (const [t, v] of notes) shot.tags[`0x${t.toString(16).padStart(4, '0')}`] = v
 
   const make = ifd0.get(0x010f)
@@ -300,6 +308,8 @@ export function readFujiShot(bytes: Uint8Array): FujiShot | null {
 
   const sat = g(0x1003)
   const filmMode = g(0x1401)
+  if (sat !== undefined && !(sat in MONO_MODE)) unknown(0x1003, sat, SATURATION)
+  unknown(0x1401, filmMode, FILM_MODE)
   const mono = sat !== undefined ? MONO_MODE[sat] : undefined
   const film = mono ?? (filmMode !== undefined ? FILM_MODE[filmMode] : undefined)
   if (film !== undefined) shot.film = film
@@ -307,14 +317,19 @@ export function readFujiShot(bytes: Uint8Array): FujiShot | null {
     shot.color = SATURATION[sat]
 
   const sharp = g(0x1001)
+  unknown(0x1001, sharp, SHARPNESS)
   if (sharp !== undefined && SHARPNESS[sharp] !== undefined) shot.sharpness = SHARPNESS[sharp]
   const nr = g(0x100e)
+  unknown(0x100e, nr, NOISE_REDUCTION)
   if (nr !== undefined && NOISE_REDUCTION[nr] !== undefined) shot.nr = NOISE_REDUCTION[nr]
   const clarity = g(0x100f)
   if (clarity !== undefined) shot.clarity = Math.round(clarity / 1000)
 
   const wb = g(0x1002)
-  if (wb === 0xff0) {
+  const custom = wb !== undefined && wb >= 0xf00 && wb <= 0xf04
+  if (wb !== 0xff0 && !custom) unknown(0x1002, wb, WHITE_BALANCE)
+  if (custom) shot.wb_custom = wb - 0xf00 + 1
+  else if (wb === 0xff0) {
     const k = g(0x1005)
     if (k !== undefined) shot.wb = k
   } else if (wb !== undefined && WHITE_BALANCE[wb] !== undefined) shot.wb = WHITE_BALANCE[wb]

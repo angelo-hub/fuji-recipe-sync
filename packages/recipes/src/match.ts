@@ -104,3 +104,77 @@ export function matchShot<T extends { recipe: Recipe }>(
   }
   return out.sort((a, b) => a.match.diffs.length - b.match.diffs.length)
 }
+
+// ------------------------------------------------------------ looks to recipes
+
+/** The settings that make a look, as one comparable string (DR left out: it moves with ISO). */
+export function lookKey(shot: FujiShot): string | null {
+  if (shot.film === undefined) return null
+  const mono = MONO_FILMS.has(shot.film)
+  return JSON.stringify([
+    shot.film,
+    shot.grain,
+    mono ? null : shot.color_chrome,
+    mono ? null : shot.fx_blue,
+    mono ? null : shot.color,
+    shot.wb_custom !== undefined ? `custom${shot.wb_custom}` : shot.wb,
+    mono ? null : shot.wb_shift,
+    shot.highlight,
+    shot.shadow,
+    shot.sharpness,
+    shot.nr,
+    shot.clarity,
+  ])
+}
+
+export interface Look<T> {
+  key: string
+  /** A recipe with the look's settings, named after its film. */
+  recipe: Recipe
+  /** Custom white balance slot, which a recipe can't hold: the photos don't record its Kelvin. */
+  wbCustom?: number
+  items: T[]
+}
+
+/**
+ * Groups photos by look and writes each look as a recipe. Settings a photo
+ * doesn't record stay out (the camera's defaults apply). Dynamic range is the
+ * highest DR set by hand in the group, since the camera drops to a lower one
+ * below its minimum ISO; Auto DR leaves it alone (0). Biggest groups first.
+ */
+export function groupLooks<T>(items: readonly T[], shotOf: (item: T) => FujiShot): Look<T>[] {
+  const looks = new Map<string, Look<T>>()
+  for (const item of items) {
+    const shot = shotOf(item)
+    const key = lookKey(shot)
+    if (key === null || shot.film === undefined) continue
+    let look = looks.get(key)
+    if (look === undefined) {
+      const mono = MONO_FILMS.has(shot.film)
+      const recipe: Recipe = { name: shot.film, film: shot.film, dr: 0 }
+      if (shot.grain !== undefined) recipe.grain = shot.grain
+      if (!mono) {
+        if (shot.color_chrome !== undefined) recipe.color_chrome = shot.color_chrome
+        if (shot.fx_blue !== undefined) recipe.fx_blue = shot.fx_blue
+        if (shot.color !== undefined) recipe.color = shot.color
+        if (shot.wb_shift !== undefined) recipe.wb_shift = shot.wb_shift
+      }
+      if (shot.wb !== undefined && shot.wb_custom === undefined) recipe.wb = shot.wb
+      for (const k of ['highlight', 'shadow', 'sharpness', 'nr', 'clarity'] as const) {
+        const v = shot[k]
+        if (v !== undefined) recipe[k] = v
+      }
+      look = {
+        key,
+        recipe,
+        items: [],
+        ...(shot.wb_custom !== undefined ? { wbCustom: shot.wb_custom } : {}),
+      }
+      looks.set(key, look)
+    }
+    if (shot.dr_setting === 'manual' && shot.dr_priority !== true && shot.dr !== undefined)
+      look.recipe.dr = Math.max(look.recipe.dr ?? 0, shot.dr) as Recipe['dr']
+    look.items.push(item)
+  }
+  return [...looks.values()].sort((a, b) => b.items.length - a.items.length)
+}
