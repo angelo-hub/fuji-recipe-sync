@@ -23,7 +23,9 @@ import { useThemeColors, type SystemColor } from '@/lib/theme'
 import { Button } from '@/ui/Button'
 import { Card } from '@/ui/Card'
 import { EmptyState } from '@/ui/EmptyState'
-import { FilmSwatch } from '@/ui/FilmSwatch'
+import { FilmCanister } from '@/ui/FilmCanister'
+import { FilmCard } from '@/ui/FilmCard'
+import { FilmCarousel } from '@/ui/FilmCarousel'
 import { Icon, type IconName } from '@/ui/Icon'
 import { IconTile } from '@/ui/IconTile'
 import { ListRow } from '@/ui/ListRow'
@@ -179,6 +181,36 @@ export default function Home(): React.JSX.Element {
         </Pressable>
       </View>
 
+      {items.length > 0 ? (
+        <View>
+          <Text className="mb-2 px-1 text-caption font-semibold uppercase tracking-caps text-neutral-500 dark:text-neutral-400">
+            Your films
+          </Text>
+          <FilmCarousel
+            data={items}
+            height={212}
+            keyExtractor={(item) => item.id}
+            renderItem={(item) => {
+              const blocked = recipeIssues(item.recipe, myCamera).some((i) => i.level === 'error')
+              const inSlot = slots?.find((sl) => sl.recipe?.name === cameraName(item.recipe.name))
+              return (
+                <FilmCard
+                  recipe={item.recipe}
+                  badge={
+                    blocked
+                      ? { icon: 'warning', text: `Not on ${myCamera.name}` }
+                      : inSlot !== undefined
+                        ? { icon: 'cameraFill', text: `In C${inSlot.slot}` }
+                        : undefined
+                  }
+                  onPress={() => openRecipe(item.id)}
+                />
+              )
+            }}
+          />
+        </View>
+      ) : null}
+
       <Card index={0} padded={false}>
         <ListRow
           leading={
@@ -218,7 +250,7 @@ export default function Home(): React.JSX.Element {
                   key={slot}
                   leading={
                     content?.recipe != null ? (
-                      <FilmSwatch film={content.recipe.film} size={30} />
+                      <FilmCanister film={content.recipe.film} size={36} />
                     ) : (
                       <View className="h-[30px] w-[30px] items-center justify-center rounded-lg bg-fill dark:bg-fill-dark">
                         <Text className="text-label font-bold text-neutral-500">C{slot}</Text>
@@ -322,7 +354,7 @@ export default function Home(): React.JSX.Element {
               return (
                 <ListRow
                   key={item.id}
-                  leading={<FilmSwatch film={item.recipe.film} size={30} />}
+                  leading={<FilmCanister film={item.recipe.film} size={36} />}
                   title={item.recipe.name}
                   subtitle={summary(item.recipe)}
                   detail={blocked ? `Not on ${myCamera.name}` : undefined}

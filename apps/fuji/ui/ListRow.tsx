@@ -55,7 +55,7 @@ export function ListRow({
       {detail !== undefined ? (
         <Text className="text-footnote text-neutral-500 dark:text-neutral-400">{detail}</Text>
       ) : null}
-      {chevron ? <Icon name="chevron" size={13} weight="semibold" /> : null}
+      {chevron ? <Icon name="chevron" size={13} /> : null}
       {last ? null : (
         // iOS insets the hairline to the text, past the leading icon.
         <View

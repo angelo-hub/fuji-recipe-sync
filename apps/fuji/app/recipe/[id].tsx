@@ -12,6 +12,7 @@ import { useThemeColors } from '@/lib/theme'
 import { showToast } from '@/lib/toast'
 import { Card } from '@/ui/Card'
 import { EmptyState } from '@/ui/EmptyState'
+import { FilmCarousel } from '@/ui/FilmCarousel'
 import { Icon } from '@/ui/Icon'
 import { IconTile } from '@/ui/IconTile'
 import { ListRow } from '@/ui/ListRow'
@@ -30,10 +31,21 @@ function HeaderButton({
   label: string
   onPress: () => void
 }): React.JSX.Element {
-  const { tint } = useThemeColors()
+  // iOS wraps header items in a glass pill and tints them with the label
+  // colour; equal square targets keep the two glyphs evenly spaced inside it.
+  const { ink } = useThemeColors()
   return (
-    <Pressable onPress={onPress} hitSlop={10} accessibilityRole="button" accessibilityLabel={label}>
-      <Icon name={icon} size={20} color={tint} />
+    <Pressable
+      onPress={() => {
+        haptic('select')
+        onPress()
+      }}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      className="h-9 w-9 items-center justify-center active:opacity-50"
+    >
+      <Icon name={icon} size={21} color={ink} weight="regular" />
     </Pressable>
   )
 }
@@ -74,7 +86,7 @@ export default function RecipePage(): React.JSX.Element {
         options={{
           title: '',
           headerRight: () => (
-            <View className="flex-row items-center gap-5">
+            <View className="flex-row items-center gap-1">
               <HeaderButton icon="share" label="Share recipe" onPress={share} />
               <HeaderButton icon="pencil" label="Edit recipe" onPress={edit} />
             </View>
@@ -108,46 +120,51 @@ export default function RecipePage(): React.JSX.Element {
           </Card>
         ) : null}
 
-        <Card
-          title="Photos"
-          index={1}
-          padded={false}
-          action={
+        <View>
+          <View className="mb-2 flex-row items-end justify-between px-1">
+            <Text className="text-caption font-semibold uppercase tracking-caps text-neutral-500 dark:text-neutral-400">
+              Photos{photos.length > 0 ? ` · ${photos.length}` : ''}
+            </Text>
             <Pressable onPress={() => void addPhotos()} hitSlop={8} accessibilityRole="button">
               <Text className="text-subhead font-semibold text-accent-600 dark:text-accent-400">
                 Add
               </Text>
             </Pressable>
-          }
-        >
+          </View>
           {photos.length === 0 ? (
-            <ListRow
-              title="Tag photos with this recipe"
-              subtitle="Pick shots from your library to keep and share with it"
-              leading={<IconTile name="photoAdd" color="blue" />}
-              onPress={() => void addPhotos()}
-              last
-            />
+            <Card padded={false}>
+              <ListRow
+                title="Tag photos with this recipe"
+                subtitle="Pick shots from your library to keep and share with it"
+                leading={<IconTile name="photoAdd" color="blue" />}
+                onPress={() => void addPhotos()}
+                last
+              />
+            </Card>
           ) : (
-            <View className="flex-row flex-wrap gap-0.5 p-0.5">
-              {photos.map((p) => (
+            <FilmCarousel
+              data={photos}
+              height={300}
+              keyExtractor={(p) => p.id}
+              renderItem={(p) => (
                 <Pressable
-                  key={p.id}
                   onPress={() => router.push({ pathname: '/photo/[id]', params: { id: p.id } })}
-                  className="active:opacity-80"
-                  style={{ width: '33%', aspectRatio: 1 }}
+                  accessibilityRole="imagebutton"
+                  accessibilityLabel="Open photo"
+                  className="flex-1 overflow-hidden rounded-[28px] bg-fill active:opacity-90 dark:bg-fill-dark"
+                  style={{ borderCurve: 'continuous' }}
                 >
                   <Image
                     source={{ uri: photoUri(p) }}
-                    style={{ flex: 1, borderRadius: 4 }}
+                    style={{ flex: 1 }}
                     contentFit="cover"
                     transition={150}
                   />
                 </Pressable>
-              ))}
-            </View>
+              )}
+            />
           )}
-        </Card>
+        </View>
 
         <Card title="Settings" index={2} padded={false}>
           <SettingRows lines={describe(recipe)} />

@@ -8,7 +8,8 @@ import {
 import React from 'react'
 import { Text, View } from 'react-native'
 
-import { FilmSwatch } from '@/ui/FilmSwatch'
+import { FilmCanister } from '@/ui/FilmCanister'
+import { FilmGradient } from '@/ui/FilmGradient'
 import { Icon, type IconName } from '@/ui/Icon'
 
 // The top of a recipe page: the film's two-tone look as a banner with the
@@ -36,30 +37,39 @@ type Props = {
 
 export function RecipeHero({ recipe, eyebrow, badge }: Props): React.JSX.Element {
   return (
-    <FilmSwatch film={recipe.film} size={196} radius={28} wide>
+    <View
+      className="overflow-hidden rounded-[28px]"
+      style={{ height: 220, borderCurve: 'continuous' }}
+    >
+      <FilmGradient film={recipe.film} scrim={0.35} />
+      <View className="absolute -right-2 top-4" pointerEvents="none">
+        <View style={{ transform: [{ rotate: '-8deg' }] }}>
+          <FilmCanister film={recipe.film} size={150} label={recipe.film} />
+        </View>
+      </View>
       <View className="flex-1 justify-between p-4">
         <View className="flex-row">
           {badge !== undefined ? (
             <View className="flex-row items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-1">
-              <Icon name={badge.icon} size={13} color="#ffffff" weight="semibold" />
+              <Icon name={badge.icon} size={13} color="#ffffff" />
               <Text className="text-label font-semibold text-white">{badge.text}</Text>
             </View>
           ) : null}
         </View>
-        <View className="gap-0.5 rounded-2xl bg-black/30 px-3.5 py-3">
+        <View className="gap-0.5 pr-28">
           <Text className="text-label font-semibold uppercase tracking-caps text-white/80">
             {eyebrow ?? recipe.film}
           </Text>
           <Text className="text-title1 font-bold text-white" numberOfLines={2}>
             {recipe.name}
           </Text>
-          <Text className="text-footnote text-white/85" numberOfLines={1}>
+          <Text className="text-footnote text-white/85" numberOfLines={2}>
             {eyebrow === undefined
               ? summary(recipe).split(' · ').slice(1).join(' · ')
               : summary(recipe)}
           </Text>
         </View>
       </View>
-    </FilmSwatch>
+    </View>
   )
 }

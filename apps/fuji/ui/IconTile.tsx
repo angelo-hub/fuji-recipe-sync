@@ -26,7 +26,7 @@ export function IconTile({ name, color, size = 30 }: Props): React.JSX.Element {
       }}
       className="items-center justify-center"
     >
-      <Icon name={name} size={size * 0.56} color="#ffffff" weight="semibold" />
+      <Icon name={name} size={size * 0.56} color="#ffffff" />
     </View>
   )
 }
