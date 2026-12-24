@@ -41,7 +41,7 @@ export function AssistantAvatar({ size = 28 }: { size?: number }): React.JSX.Ele
       className="items-center justify-center rounded-full bg-accent-100 dark:bg-accent-900"
       style={{ width: size, height: size }}
     >
-      <Icon name="sparkles" size={size * 0.55} color={tint} weight="semibold" />
+      <Icon name="sparkles" size={size * 0.55} color={tint} />
     </View>
   )
 }
