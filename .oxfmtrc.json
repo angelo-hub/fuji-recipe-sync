@@ -9,6 +9,8 @@
     "**/ios/**",
     "**/android/**",
     "pnpm-lock.yaml",
-    "**/fixtures/**"
+    "**/fixtures/**",
+    "CHANGELOG.md",
+    ".release-please-manifest.json"
   ]
 }
