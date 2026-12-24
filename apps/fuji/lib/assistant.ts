@@ -1,0 +1,178 @@
+import {
+  runAgent,
+  suggestByRules,
+  type AgentProposal,
+  type AgentTurn,
+  type CameraProfile,
+  type LanguageModel,
+  type Recipe,
+} from '@fuji-sync/recipes'
+import { getFujiAi, type AiStatus, type FujiAi } from 'react-native-fuji-ai'
+import { create } from 'zustand'
+
+// The recipe assistant: the phone's own language model when it has one (Apple
+// Intelligence, Gemini Nano), basic rule-based suggestions when it doesn't.
+// Nothing is sent anywhere. Conversations are per recipe and last for the
+// session; what you accept is saved in the recipe's history.
+
+export type AssistantMode = 'model' | 'basic'
+
+export interface ChatMessage {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  /** The change the assistant proposed with this message, until accepted or dismissed. */
+  proposal?: AgentProposal
+  /** What became of the proposal. */
+  outcome?: 'applied' | 'forked' | 'dismissed'
+  error?: boolean
+}
+
+interface AssistantState {
+  status: AiStatus | 'checking'
+  /** "Apple Intelligence" or "Gemini Nano"; empty until checked. */
+  backend: string
+  /** Download progress 0..1 while fetching the Android model; undefined otherwise. */
+  progress?: number
+  /** Turns per recipe id. */
+  chats: Record<string, ChatMessage[]>
+  busy: boolean
+  refresh: () => Promise<void>
+  download: () => Promise<void>
+  ask: (recipeId: string, recipe: Recipe, request: string, camera: CameraProfile) => Promise<void>
+  settle: (
+    recipeId: string,
+    messageId: string,
+    outcome: NonNullable<ChatMessage['outcome']>,
+  ) => void
+  clear: (recipeId: string) => void
+}
+
+function native(): FujiAi | undefined {
+  try {
+    return getFujiAi()
+  } catch {
+    // Not built into this binary (an old dev client): fall back to basic suggestions.
+    return undefined
+  }
+}
+
+const model: LanguageModel = {
+  generate: ({ instructions, prompt, temperature, maxTokens }) => {
+    const ai = native()
+    if (ai === undefined) return Promise.reject(new Error('No on-device model'))
+    return ai.generate(instructions, prompt, temperature, maxTokens)
+  },
+}
+
+let seq = 0
+const msgId = (): string => `${Date.now().toString(36)}-${seq++}`
+
+/** Turns sent as context: what was said, not the proposals themselves. */
+function turns(messages: readonly ChatMessage[]): AgentTurn[] {
+  return messages.filter((m) => m.error !== true).map((m) => ({ role: m.role, text: m.text }))
+}
+
+export const useAssistant = create<AssistantState>((set, get) => {
+  const append = (recipeId: string, message: ChatMessage): void =>
+    set((s) => ({ chats: { ...s.chats, [recipeId]: [...(s.chats[recipeId] ?? []), message] } }))
+
+  return {
+    status: 'checking',
+    backend: '',
+    chats: {},
+    busy: false,
+
+    refresh: async () => {
+      const ai = native()
+      if (ai === undefined) {
+        set({ status: 'unsupported', backend: '' })
+        return
+      }
+      try {
+        set({ status: await ai.status(), backend: ai.backend })
+      } catch {
+        set({ status: 'unsupported', backend: ai.backend })
+      }
+    },
+
+    download: async () => {
+      const ai = native()
+      if (ai === undefined) return
+      set({ status: 'downloading', progress: 0 })
+      try {
+        await ai.download((bytes, total) => set({ progress: total > 0 ? bytes / total : 0 }))
+      } finally {
+        set({ progress: undefined })
+        await get().refresh()
+      }
+    },
+
+    ask: async (recipeId, recipe, request, camera) => {
+      const text = request.trim()
+      if (text === '' || get().busy) return
+      const history = turns(get().chats[recipeId] ?? [])
+      append(recipeId, { id: msgId(), role: 'user', text })
+      set({ busy: true })
+      try {
+        const proposal =
+          get().status === 'available'
+            ? await runAgent(model, { recipe, request: text, history, camera })
+            : suggestByRules(recipe, text, camera)
+        append(recipeId, {
+          id: msgId(),
+          role: 'assistant',
+          text: proposal.reply,
+          ...(proposal.changes.length > 0 ? { proposal } : {}),
+        })
+      } catch (e) {
+        append(recipeId, {
+          id: msgId(),
+          role: 'assistant',
+          text: e instanceof Error ? e.message : String(e),
+          error: true,
+        })
+      } finally {
+        set({ busy: false })
+      }
+    },
+
+    settle: (recipeId, messageId, outcome) =>
+      set((s) => ({
+        chats: {
+          ...s.chats,
+          [recipeId]: (s.chats[recipeId] ?? []).map((m) =>
+            m.id === messageId ? { ...m, outcome } : m,
+          ),
+        },
+      })),
+
+    clear: (recipeId) =>
+      set((s) => {
+        const { [recipeId]: _gone, ...rest } = s.chats
+        return { chats: rest }
+      }),
+  }
+})
+
+/** Which engine answers, from the status. */
+export function assistantMode(status: AssistantState['status']): AssistantMode {
+  return status === 'available' ? 'model' : 'basic'
+}
+
+/** One line on why the assistant is in basic mode, or how to get the model; undefined when it is ready. */
+export function statusNote(status: AssistantState['status'], backend: string): string | undefined {
+  switch (status) {
+    case 'available':
+    case 'checking':
+      return undefined
+    case 'disabled':
+      return 'Turn on Apple Intelligence in Settings for a smarter assistant. Until then it uses basic suggestions.'
+    case 'downloading':
+      return `${backend || 'The on-device model'} is downloading. Basic suggestions until it's ready.`
+    case 'downloadable':
+      return `${backend} can run on this phone after a one-time download.`
+    case 'unsupported':
+      return 'This phone has no on-device model, so the assistant uses basic suggestions.'
+  }
+}

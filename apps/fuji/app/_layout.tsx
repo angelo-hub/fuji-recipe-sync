@@ -53,6 +53,8 @@ export default function RootLayout(): React.JSX.Element {
             name="recipe/edit/[id]"
             options={{ title: 'Edit recipe', presentation: 'modal' }}
           />
+          <Stack.Screen name="recipe/assist/[id]" options={{ title: 'Assistant' }} />
+          <Stack.Screen name="recipe/history/[id]" options={{ title: 'History' }} />
           <Stack.Screen name="photo/[id]" options={{ title: 'Photo' }} />
           <Stack.Screen name="slot/[slot]" options={{ title: 'Custom slot' }} />
           <Stack.Screen name="settings" options={{ title: 'Settings' }} />

@@ -1,4 +1,14 @@
-import { LIBRARY_MAX, STARTER_RECIPES, normalize, type Recipe } from '@fuji-sync/recipes'
+import {
+  LIBRARY_MAX,
+  STARTER_RECIPES,
+  commitVersion,
+  forkName,
+  normalize,
+  type ForkOrigin,
+  type Recipe,
+  type RecipeVersion,
+  type VersionAuthor,
+} from '@fuji-sync/recipes'
 import { create } from 'zustand'
 
 import { readJson, writeJson } from './storage'
@@ -7,6 +17,8 @@ import { usePhotos } from '@/lib/photos'
 
 // The recipe library on the phone, the list the remote mirrors. Persisted to
 // MMKV on every change; seeded with the firmware's starter recipes on first run.
+// Each recipe keeps its own history (every save is a version) and, for a fork,
+// the recipe it was forked from. Neither goes to the remote: it gets the recipes.
 
 /** Where an imported recipe came from; shown with a link back on the recipe screen. */
 export interface RecipeOrigin {
@@ -20,6 +32,15 @@ export interface LibraryItem {
   id: string
   recipe: Recipe
   origin?: RecipeOrigin
+  /** Saved versions, oldest first; missing until the recipe is first edited. */
+  versions?: RecipeVersion[]
+  forkedFrom?: ForkOrigin
+}
+
+/** How a save came about, for the recipe's history. */
+export interface SaveMeta {
+  author?: VersionAuthor
+  note?: string
 }
 
 const KEY = 'library:v1'
@@ -31,7 +52,15 @@ interface LibraryState {
   add: (recipe: Recipe, origin?: RecipeOrigin) => string | null
   /** The library item imported from this page, if any. */
   findByUrl: (url: string) => LibraryItem | undefined
-  update: (id: string, recipe: Recipe) => void
+  /** Saves a new version of a recipe. */
+  update: (id: string, recipe: Recipe, meta?: SaveMeta) => void
+  /** Makes the given version the current one again (as a new version). */
+  restore: (id: string, versionId: string) => void
+  /**
+   * Copies a recipe into a new library entry, optionally with changes, right after
+   * the original. Returns the new id, or null when the library is full.
+   */
+  fork: (id: string, recipe?: Recipe, meta?: SaveMeta) => string | null
   remove: (id: string) => void
   move: (id: string, delta: -1 | 1) => void
   /** Replaces the whole list (import, or pulling the remote's copy). */
@@ -62,8 +91,72 @@ export const useLibrary = create<LibraryState>((set, get) => {
       return id
     },
     findByUrl: (url) => get().items.find((i) => i.origin?.url === url),
-    update: (id, recipe) =>
-      commit(get().items.map((i) => (i.id === id ? { ...i, recipe: normalize(recipe) } : i))),
+    update: (id, recipe, meta) =>
+      commit(
+        get().items.map((i) =>
+          i.id === id
+            ? {
+                ...i,
+                recipe: normalize(recipe),
+                versions: commitVersion(
+                  i.versions ?? [],
+                  recipe,
+                  { id: newId(), at: Date.now(), author: meta?.author ?? 'you', note: meta?.note },
+                  i.recipe,
+                ),
+              }
+            : i,
+        ),
+      ),
+    restore: (id, versionId) => {
+      const item = get().get(id)
+      const version = item?.versions?.find((v) => v.id === versionId)
+      if (item === undefined || version === undefined) return
+      const when = new Date(version.at).toLocaleString()
+      get().update(id, version.recipe, {
+        author: 'restore',
+        note: `Restored the version from ${when}`,
+      })
+    },
+    fork: (id, recipe, meta) => {
+      const items = get().items
+      const from = items.findIndex((i) => i.id === id)
+      const source = items[from]
+      if (source === undefined || items.length >= LIBRARY_MAX) return null
+      const base = normalize(recipe ?? source.recipe)
+      const name =
+        recipe !== undefined && recipe.name !== source.recipe.name
+          ? recipe.name
+          : forkName(
+              source.recipe.name,
+              items.map((i) => i.recipe.name),
+            )
+      const forked = { ...base, name }
+      const newIdValue = newId()
+      const at = Date.now()
+      const item: LibraryItem = {
+        id: newIdValue,
+        recipe: forked,
+        ...(source.origin ? { origin: source.origin } : {}),
+        forkedFrom: {
+          id: source.id,
+          name: source.recipe.name,
+          ...(source.versions?.length
+            ? { versionId: source.versions[source.versions.length - 1]!.id }
+            : {}),
+        },
+        versions: commitVersion([], forked, {
+          id: newId(),
+          at,
+          author: meta?.author ?? 'fork',
+          note: meta?.note ?? `Forked from ${source.recipe.name}`,
+        }),
+      }
+      const next = [...items]
+      next.splice(from + 1, 0, item)
+      commit(next)
+      return newIdValue
+    },
     remove: (id) => {
       commit(get().items.filter((i) => i.id !== id))
       usePhotos.getState().removeRecipe(id)

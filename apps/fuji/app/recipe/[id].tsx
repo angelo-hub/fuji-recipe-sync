@@ -27,7 +27,7 @@ function HeaderButton({
   label,
   onPress,
 }: {
-  icon: 'share' | 'pencil'
+  icon: 'share' | 'pencil' | 'sparkles'
   label: string
   onPress: () => void
 }): React.JSX.Element {
@@ -68,6 +68,20 @@ export default function RecipePage(): React.JSX.Element {
 
   const share = (): void => void Share.share({ message: shareMessage(recipe, origin) })
   const edit = (): void => router.push({ pathname: '/recipe/edit/[id]', params: { id: item.id } })
+  const assist = (): void =>
+    router.push({ pathname: '/recipe/assist/[id]', params: { id: item.id } })
+  const history = (): void =>
+    router.push({ pathname: '/recipe/history/[id]', params: { id: item.id } })
+  const fork = (): void => {
+    const newId = useLibrary.getState().fork(item.id)
+    if (newId === null) {
+      showToast('The library is full (32 recipes)', 'error')
+      return
+    }
+    haptic('success')
+    router.push({ pathname: '/recipe/[id]', params: { id: newId } })
+  }
+  const versionCount = item.versions?.length ?? 0
   const addPhotos = async (): Promise<void> => {
     try {
       const n = await usePhotos.getState().pick(item.id)
@@ -87,6 +101,7 @@ export default function RecipePage(): React.JSX.Element {
           title: '',
           headerRight: () => (
             <View className="flex-row items-center gap-1">
+              <HeaderButton icon="sparkles" label="Ask the assistant" onPress={assist} />
               <HeaderButton icon="share" label="Share recipe" onPress={share} />
               <HeaderButton icon="pencil" label="Edit recipe" onPress={edit} />
             </View>
@@ -100,9 +115,11 @@ export default function RecipePage(): React.JSX.Element {
         <RecipeHero
           recipe={recipe}
           eyebrow={
-            origin !== undefined
-              ? [origin.site, origin.author].filter(Boolean).join(' · ')
-              : undefined
+            item.forkedFrom !== undefined
+              ? `Fork of ${item.forkedFrom.name}`
+              : origin !== undefined
+                ? [origin.site, origin.author].filter(Boolean).join(' · ')
+                : undefined
           }
           badge={fitBadge(recipe, camera, fit)}
         />
@@ -170,11 +187,36 @@ export default function RecipePage(): React.JSX.Element {
           <SettingRows lines={describe(recipe)} />
         </Card>
 
+        <Card title="Make it yours" index={3} padded={false}>
+          <ListRow
+            title="Ask the assistant"
+            subtitle="Describe a look; it suggests the settings, on this phone"
+            leading={<IconTile name="sparkles" color="purple" />}
+            onPress={assist}
+          />
+          <ListRow
+            title="Fork this recipe"
+            subtitle="A copy to change, the original stays as it is"
+            leading={<IconTile name="fork" color="teal" />}
+            onPress={fork}
+          />
+          <ListRow
+            title="History"
+            subtitle={
+              versionCount > 0 ? 'Compare and restore earlier versions' : 'Every save is kept here'
+            }
+            detail={versionCount > 0 ? String(versionCount) : undefined}
+            leading={<IconTile name="history" color="orange" />}
+            onPress={history}
+            last
+          />
+        </Card>
+
         {shooting.length > 0 ? (
           <Card
             title="Shooting"
             subtitle="Set these on the camera; a slot can't hold them"
-            index={3}
+            index={4}
             padded={false}
           >
             <SettingRows lines={shooting} />
@@ -182,7 +224,7 @@ export default function RecipePage(): React.JSX.Element {
         ) : null}
 
         {origin !== undefined ? (
-          <Card title="Source" index={4} padded={false}>
+          <Card title="Source" index={5} padded={false}>
             <ListRow
               title={origin.title}
               subtitle={[origin.author, origin.site].filter(Boolean).join(' · ')}

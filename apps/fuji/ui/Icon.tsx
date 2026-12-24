@@ -1,6 +1,8 @@
 import type { Icon as PhosphorIcon, IconWeight } from 'phosphor-react-native'
 // One file per glyph: the package index pulls in every icon (and every weight).
 import { ApertureIcon } from 'phosphor-react-native/src/icons/Aperture'
+import { ArrowRightIcon } from 'phosphor-react-native/src/icons/ArrowRight'
+import { ArrowUpIcon } from 'phosphor-react-native/src/icons/ArrowUp'
 import { ArrowCounterClockwiseIcon } from 'phosphor-react-native/src/icons/ArrowCounterClockwise'
 import { ArrowsClockwiseIcon } from 'phosphor-react-native/src/icons/ArrowsClockwise'
 import { BluetoothIcon } from 'phosphor-react-native/src/icons/Bluetooth'
@@ -12,6 +14,7 @@ import { CaretRightIcon } from 'phosphor-react-native/src/icons/CaretRight'
 import { CaretUpIcon } from 'phosphor-react-native/src/icons/CaretUp'
 import { CheckCircleIcon } from 'phosphor-react-native/src/icons/CheckCircle'
 import { CircleIcon } from 'phosphor-react-native/src/icons/Circle'
+import { ClockCounterClockwiseIcon } from 'phosphor-react-native/src/icons/ClockCounterClockwise'
 import { CircleHalfIcon } from 'phosphor-react-native/src/icons/CircleHalf'
 import { ClipboardTextIcon } from 'phosphor-react-native/src/icons/ClipboardText'
 import { CompassIcon } from 'phosphor-react-native/src/icons/Compass'
@@ -21,6 +24,7 @@ import { DownloadSimpleIcon } from 'phosphor-react-native/src/icons/DownloadSimp
 import { DropIcon } from 'phosphor-react-native/src/icons/Drop'
 import { ExportIcon } from 'phosphor-react-native/src/icons/Export'
 import { FilmStripIcon } from 'phosphor-react-native/src/icons/FilmStrip'
+import { GitForkIcon } from 'phosphor-react-native/src/icons/GitFork'
 import { GearSixIcon } from 'phosphor-react-native/src/icons/GearSix'
 import { ImageSquareIcon } from 'phosphor-react-native/src/icons/ImageSquare'
 import { ImagesIcon } from 'phosphor-react-native/src/icons/Images'
@@ -89,6 +93,10 @@ const ICONS = {
   safari: { glyph: CompassIcon, weight: 'fill' },
   tag: { glyph: TagIcon, weight: 'fill' },
   filmFill: { glyph: FilmStripIcon, weight: 'fill' },
+  history: { glyph: ClockCounterClockwiseIcon, weight: 'bold' },
+  fork: { glyph: GitForkIcon, weight: 'bold' },
+  send: { glyph: ArrowUpIcon, weight: 'bold' },
+  arrowRight: { glyph: ArrowRightIcon, weight: 'bold' },
 } satisfies Record<string, { glyph: PhosphorIcon; weight?: IconWeight }>
 
 export type IconName = keyof typeof ICONS
