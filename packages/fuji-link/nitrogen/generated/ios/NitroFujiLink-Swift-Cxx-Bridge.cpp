@@ -8,25 +8,66 @@
 #include "NitroFujiLink-Swift-Cxx-Bridge.hpp"
 
 // Include C++ implementation defined types
+#include "HybridCameraUsbSpecSwift.hpp"
 #include "HybridFujiLinkSpecSwift.hpp"
 #include "NitroFujiLink-Swift-Cxx-Umbrella.hpp"
 #include <NitroModules/NitroDefines.hpp>
 
 namespace margelo::nitro::fujilink::bridge::swift {
 
+  // pragma MARK: std::function<void(CameraState /* state */)>
+  Func_void_CameraState create_Func_void_CameraState(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = NitroFujiLink::Func_void_CameraState::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](CameraState state) mutable -> void {
+      swiftClosure.call(static_cast<int>(state));
+    };
+  }
+  
+  // pragma MARK: std::function<void(const std::string& /* result */)>
+  Func_void_std__string create_Func_void_std__string(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = NitroFujiLink::Func_void_std__string::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const std::string& result) mutable -> void {
+      swiftClosure.call(result);
+    };
+  }
+  
+  // pragma MARK: std::function<void(const std::exception_ptr& /* error */)>
+  Func_void_std__exception_ptr create_Func_void_std__exception_ptr(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = NitroFujiLink::Func_void_std__exception_ptr::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const std::exception_ptr& error) mutable -> void {
+      swiftClosure.call(error);
+    };
+  }
+  
+  // pragma MARK: std::function<void(const PtpResponse& /* result */)>
+  Func_void_PtpResponse create_Func_void_PtpResponse(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = NitroFujiLink::Func_void_PtpResponse::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const PtpResponse& result) mutable -> void {
+      swiftClosure.call(result);
+    };
+  }
+  
+  // pragma MARK: std::shared_ptr<HybridCameraUsbSpec>
+  std::shared_ptr<HybridCameraUsbSpec> create_std__shared_ptr_HybridCameraUsbSpec_(void* NON_NULL swiftUnsafePointer) noexcept {
+    NitroFujiLink::HybridCameraUsbSpec_cxx swiftPart = NitroFujiLink::HybridCameraUsbSpec_cxx::fromUnsafe(swiftUnsafePointer);
+    return std::make_shared<margelo::nitro::fujilink::HybridCameraUsbSpecSwift>(swiftPart);
+  }
+  void* NON_NULL get_std__shared_ptr_HybridCameraUsbSpec_(std__shared_ptr_HybridCameraUsbSpec_ cppType) {
+    std::shared_ptr<margelo::nitro::fujilink::HybridCameraUsbSpecSwift> swiftWrapper = std::dynamic_pointer_cast<margelo::nitro::fujilink::HybridCameraUsbSpecSwift>(cppType);
+    #ifdef NITRO_DEBUG
+    if (swiftWrapper == nullptr) [[unlikely]] {
+      throw std::runtime_error("Class \"HybridCameraUsbSpec\" is not implemented in Swift!");
+    }
+    #endif
+    NitroFujiLink::HybridCameraUsbSpec_cxx& swiftPart = swiftWrapper->getSwiftPart();
+    return swiftPart.toUnsafe();
+  }
+  
   // pragma MARK: std::function<void(LinkState /* state */)>
   Func_void_LinkState create_Func_void_LinkState(void* NON_NULL swiftClosureWrapper) noexcept {
     auto swiftClosure = NitroFujiLink::Func_void_LinkState::fromUnsafe(swiftClosureWrapper);
     return [swiftClosure = std::move(swiftClosure)](LinkState state) mutable -> void {
       swiftClosure.call(static_cast<int>(state));
-    };
-  }
-  
-  // pragma MARK: std::function<void(const std::string& /* line */)>
-  Func_void_std__string create_Func_void_std__string(void* NON_NULL swiftClosureWrapper) noexcept {
-    auto swiftClosure = NitroFujiLink::Func_void_std__string::fromUnsafe(swiftClosureWrapper);
-    return [swiftClosure = std::move(swiftClosure)](const std::string& line) mutable -> void {
-      swiftClosure.call(line);
     };
   }
   
@@ -43,14 +84,6 @@ namespace margelo::nitro::fujilink::bridge::swift {
     auto swiftClosure = NitroFujiLink::Func_void_double::fromUnsafe(swiftClosureWrapper);
     return [swiftClosure = std::move(swiftClosure)](double result) mutable -> void {
       swiftClosure.call(result);
-    };
-  }
-  
-  // pragma MARK: std::function<void(const std::exception_ptr& /* error */)>
-  Func_void_std__exception_ptr create_Func_void_std__exception_ptr(void* NON_NULL swiftClosureWrapper) noexcept {
-    auto swiftClosure = NitroFujiLink::Func_void_std__exception_ptr::fromUnsafe(swiftClosureWrapper);
-    return [swiftClosure = std::move(swiftClosure)](const std::exception_ptr& error) mutable -> void {
-      swiftClosure.call(error);
     };
   }
   

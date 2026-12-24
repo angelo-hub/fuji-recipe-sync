@@ -33,8 +33,10 @@ target_sources(
   # Autolinking Setup
   ../nitrogen/generated/android/NitroFujiLinkOnLoad.cpp
   # Shared Nitrogen C++ sources
+  ../nitrogen/generated/shared/c++/HybridCameraUsbSpec.cpp
   ../nitrogen/generated/shared/c++/HybridFujiLinkSpec.cpp
   # Android-specific Nitrogen C++ sources
+  ../nitrogen/generated/android/c++/JHybridCameraUsbSpec.cpp
   ../nitrogen/generated/android/c++/JHybridFujiLinkSpec.cpp
 )
 

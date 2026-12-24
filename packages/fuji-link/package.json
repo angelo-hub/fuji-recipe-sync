@@ -1,7 +1,7 @@
 {
   "name": "react-native-fuji-link",
   "version": "0.1.0",
-  "description": "Bluetooth LE link to the ESP32 Fuji recipe remote, as a Nitro Module (CoreBluetooth on iOS, android.bluetooth on Android)",
+  "description": "Bluetooth LE link to the ESP32 Fuji recipe remote and a direct USB (PTP) link to the camera, as Nitro Modules (CoreBluetooth / ImageCaptureCore on iOS, android.bluetooth / android.hardware.usb on Android)",
   "license": "MIT",
   "source": "src/index",
   "files": [

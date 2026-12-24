@@ -11,6 +11,7 @@
 #import <type_traits>
 
 #include "HybridFujiLinkSpecSwift.hpp"
+#include "HybridCameraUsbSpecSwift.hpp"
 
 @interface NitroFujiLinkAutolinking : NSObject
 @end
@@ -25,6 +26,13 @@
     "FujiLink",
     []() -> std::shared_ptr<HybridObject> {
       std::shared_ptr<HybridFujiLinkSpec> hybridObject = NitroFujiLink::NitroFujiLinkAutolinking::createFujiLink();
+      return hybridObject;
+    }
+  );
+  HybridObjectRegistry::registerHybridObjectConstructor(
+    "CameraUsb",
+    []() -> std::shared_ptr<HybridObject> {
+      std::shared_ptr<HybridCameraUsbSpec> hybridObject = NitroFujiLink::NitroFujiLinkAutolinking::createCameraUsb();
       return hybridObject;
     }
   );

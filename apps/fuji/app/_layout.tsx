@@ -63,6 +63,7 @@ export default function RootLayout(): React.JSX.Element {
           <Stack.Screen name="browse/index" options={{ title: 'Browse recipes' }} />
           <Stack.Screen name="browse/[id]" options={{ title: 'Recipe' }} />
           <Stack.Screen name="import" options={{ title: 'Import recipe' }} />
+          <Stack.Screen name="usb" options={{ title: 'Camera over USB' }} />
         </Stack>
         <ToastHost />
       </QueryClientProvider>
