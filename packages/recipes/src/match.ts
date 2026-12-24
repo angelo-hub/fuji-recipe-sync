@@ -40,6 +40,12 @@ const LABEL: Partial<Record<keyof SlotSettings, string>> = {
   clarity: 'Clarity',
 }
 
+/**
+ * The lowest ISO each DR works at. Bodies with a base ISO of 125 (40 MP) allow
+ * 250 and 500, those at 160 need 320 and 640; the higher is used so either fits.
+ */
+const DR_MIN_ISO: Record<100 | 200 | 400, number> = { 100: 0, 200: 320, 400: 640 }
+
 const signed = formatSigned
 const shift = ([r, b]: [number, number]): string => `R${signed(r)} B${signed(b)}`
 
@@ -79,8 +85,13 @@ export function compareShot(shot: FujiShot, recipe: Recipe): RecipeMatch | null 
     if (v !== undefined && v !== r[k]) add(k, signed(r[k]), signed(v))
   }
   // DR: 0 in a recipe leaves the camera's DR alone. D-Range Priority overrides it.
-  if (r.dr !== 0 && shot.dr_priority !== true && shot.dr !== undefined) {
-    if (shot.dr_setting === 'auto' || shot.dr > r.dr) add('dr', `DR${r.dr}`, `DR${shot.dr}`)
+  // A lower DR only counts as the same when the ISO was below that DR's minimum.
+  if (r.dr !== 0 && shot.dr_priority !== true) {
+    if (shot.dr_setting === 'auto') add('dr', `DR${r.dr}`, 'Auto')
+    else if (shot.dr !== undefined && shot.dr !== r.dr) {
+      const tooLowIso = shot.dr < r.dr && shot.iso !== undefined && shot.iso < DR_MIN_ISO[r.dr]
+      if (!tooLowIso) add('dr', `DR${r.dr}`, `DR${shot.dr}`)
+    }
   }
 
   if (diffs.length > CLOSE_LIMIT) return null

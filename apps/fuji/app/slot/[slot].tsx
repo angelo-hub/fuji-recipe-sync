@@ -46,7 +46,10 @@ export default function SlotScreen(): React.JSX.Element {
 
   const router = useRouter()
   const current = content?.recipe ?? null
-  const inLibrary = current !== null && items.some((i) => sameSettings(i.recipe, current))
+  // By settings alone: a copy saved under another name ("Travel 2") still counts.
+  const inLibrary =
+    current !== null &&
+    items.some((i) => sameSettings({ ...i.recipe, name: current.name }, current))
 
   const saveToLibrary = (recipe: Recipe): void => {
     const library = useLibrary.getState()

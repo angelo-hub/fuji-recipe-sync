@@ -97,7 +97,13 @@ function readIfd(r: Reader, at: number, base: number): Map<number, Value> {
     const count = r.u32(e + 4)
     const size = (TYPE_SIZE[type] ?? 1) * count
     const p = size <= 4 ? e + 8 : base + r.u32(e + 8)
-    if (p + size > r.length || count > 4096) continue
+    if (p + size > r.length) continue
+    // Byte blobs (MakerNote) are kept as their offset so the caller can walk them.
+    if (type === 7 && count > 4) {
+      out.set(tag, [p, count])
+      continue
+    }
+    if (count > 4096) continue
     if (type === 2) {
       out.set(tag, r.ascii(p, count))
       continue
@@ -131,8 +137,7 @@ function readIfd(r: Reader, at: number, base: number): Map<number, Value> {
           vals.push(r.u8(p + k))
       }
     }
-    // Byte blobs (MakerNote) are kept as their offset so the caller can walk them.
-    out.set(tag, type === 7 && count > 4 ? [p, count] : vals.length === 1 ? vals[0]! : vals)
+    out.set(tag, vals.length === 1 ? vals[0]! : vals)
   }
   return out
 }
@@ -358,7 +363,9 @@ export function readFujiShot(bytes: Uint8Array): FujiShot | null {
   const drUsed = g(0x1403)
   if (drUsed === 100 || drUsed === 200 || drUsed === 400) shot.dr = drUsed
   const drp = g(0x1443)
-  if (drp !== undefined) shot.dr_priority = drp !== 0 || (g(0x1445) ?? 0) !== 0
+  // Only recorded while D-Range Priority is on: 0 is Auto (strength in 0x1444),
+  // 1 is Fixed (strength in 0x1445). A strength of 0 means off.
+  if (drp !== undefined) shot.dr_priority = (g(drp === 1 ? 0x1445 : 0x1444) ?? 1) !== 0
 
   return shot
 }

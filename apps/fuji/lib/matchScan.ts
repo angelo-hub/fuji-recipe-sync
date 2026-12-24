@@ -98,8 +98,14 @@ const createStore = (): UseBoundStore<StoreApi<MatchScanState>> =>
           allPhotos: get().allPhotos,
           signal: mine,
           onProgress: (scanned, total) => set({ scanned, total }),
-          onPhoto: (found) =>
+          onPhoto: (scanned) =>
             set((s) => {
+              // The scan compares against the library as it was when it started;
+              // a look saved since then is checked here.
+              const found =
+                scanned.candidates.length > 0
+                  ? scanned
+                  : { ...scanned, candidates: matchShot(scanned.shot, useLibrary.getState().items) }
               if (found.candidates.length === 0) return { unmatched: [...s.unmatched, found] }
               // Exact matches not yet tagged start ticked.
               const selected = new Set(s.selected)
@@ -109,7 +115,8 @@ const createStore = (): UseBoundStore<StoreApi<MatchScanState>> =>
             }),
         })
         if (run.signal !== mine) return // a newer scan took over
-        set({ phase: 'done', result, matched: result.matched, unmatched: result.unmatched })
+        // matched and unmatched were built up photo by photo (and by saveLook), so they stay.
+        set({ phase: 'done', result })
         haptic(result.cancelled ? 'select' : 'success')
       } catch (e) {
         if (run.signal !== mine) return
@@ -132,13 +139,16 @@ const createStore = (): UseBoundStore<StoreApi<MatchScanState>> =>
       }),
     tag: () => {
       const { matched, selected } = get()
-      const n = usePhotos
-        .getState()
-        .tagLibrary(
-          matched
-            .filter((s) => selected.has(s.photo.assetId))
-            .map((s) => ({ recipeId: s.candidates[0]!.item.id, photo: s.photo })),
-        )
+      // A recipe deleted since the scan can't be tagged.
+      const live = new Set(useLibrary.getState().items.map((i) => i.id))
+      const n = usePhotos.getState().tagLibrary(
+        matched.flatMap((s) => {
+          const best = s.candidates.find((c) => live.has(c.item.id))
+          return selected.has(s.photo.assetId) && best !== undefined
+            ? [{ recipeId: best.item.id, photo: s.photo }]
+            : []
+        }),
+      )
       set({ selected: new Set() })
       return n
     },

@@ -60,14 +60,14 @@ function PhotoTile({
   onPress: () => void
 }): React.JSX.Element {
   const best = s.candidates[0]!
-  const diff = best.match.diffs[0]
+  const diffs = best.match.diffs.map((d) => `${d.label} ${d.got}`)
   return (
     <Pressable
       onPress={onPress}
       disabled={tagged}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: selected, disabled: tagged }}
-      accessibilityLabel={`${s.filename}${diff !== undefined ? `, ${diff.label} ${diff.got}` : ''}`}
+      accessibilityLabel={[s.filename, ...diffs].join(', ')}
       style={{ width: '33.333%', aspectRatio: 1, padding: 1 }}
     >
       <Image
@@ -76,12 +76,13 @@ function PhotoTile({
         contentFit="cover"
         recyclingKey={s.photo.assetId}
       />
-      {diff !== undefined ? (
-        <View className="absolute bottom-1 left-1 right-1 rounded-md bg-black/55 px-1.5 py-0.5">
-          <Text className="text-caption font-semibold text-orange-300" numberOfLines={1}>
-            {diff.label} {diff.got}
-            {best.match.diffs.length > 1 ? ` +${best.match.diffs.length - 1}` : ''}
-          </Text>
+      {diffs.length > 0 ? (
+        <View className="absolute bottom-1 left-1 right-1 gap-0.5 rounded-md bg-black/55 px-1.5 py-0.5">
+          {diffs.map((d) => (
+            <Text key={d} className="text-caption font-semibold text-orange-300" numberOfLines={1}>
+              {d}
+            </Text>
+          ))}
         </View>
       ) : null}
       <View className="absolute right-2 top-2">

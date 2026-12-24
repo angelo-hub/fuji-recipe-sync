@@ -85,16 +85,26 @@ function rafPreview(uri: string, head: Uint8Array, id: string): string {
   const handle = new File(uri).open(FileMode.ReadOnly)
   try {
     handle.offset = u32be(head, 84)
-    out.write(handle.readBytes(u32be(head, 88)))
+    const bytes = handle.readBytes(u32be(head, 88))
+    try {
+      out.write(bytes)
+    } catch (e) {
+      // A half-written preview would be taken as done next time.
+      if (out.exists) out.delete()
+      throw e
+    }
   } finally {
     handle.close()
   }
   return out.uri
 }
 
-/** A URI expo-image can show for a library asset: the Photos asset on iOS, the file on Android. */
+/**
+ * A URI expo-image can show for a library asset: on iOS the asset id, which
+ * already is a ph:// URI; on Android the file.
+ */
 function displayUri(id: string, fileUri: string, head: Uint8Array): string {
-  if (Platform.OS === 'ios') return `ph://${id}`
+  if (Platform.OS === 'ios') return id
   return isRaf(head) ? rafPreview(fileUri, head, id) : fileUri
 }
 
@@ -113,7 +123,6 @@ export async function scanLibrary(
     .eq(MediaLibrary.AssetField.MEDIA_TYPE, MediaLibrary.MediaType.IMAGE)
     .gte(MediaLibrary.AssetField.CREATION_TIME, since)
     .orderBy({ key: MediaLibrary.AssetField.CREATION_TIME, ascending: false })
-    .limit(2000)
     .exeForMetadata()
   const assets =
     opts.allPhotos === true ? all : all.filter((a) => a.filename !== null && isFujiName(a.filename))
@@ -142,7 +151,8 @@ export async function scanLibrary(
       const uri = await asset.getUri()
       const filename = meta.filename ?? (await asset.getFilename())
       const [width, height] =
-        meta.width !== null && meta.height !== null
+        // Android's index can hold 0; the getters work it out from the image.
+        meta.width !== null && meta.height !== null && meta.width > 0 && meta.height > 0
           ? [meta.width, meta.height]
           : await Promise.all([asset.getWidth(), asset.getHeight()])
       const head = readHead(uri)

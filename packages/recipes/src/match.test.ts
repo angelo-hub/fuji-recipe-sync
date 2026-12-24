@@ -154,6 +154,19 @@ describe('readFujiShot', () => {
     expect(readFujiShot(raf)?.film).toBe('Classic Neg')
   })
 
+  it('reads D-Range Priority, which is only recorded while it is on', () => {
+    expect(readFujiShot(fujiJpeg(CINESTILL_NOTES))?.dr_priority).toBeUndefined()
+    const auto = readFujiShot(fujiJpeg([...CINESTILL_NOTES, [0x1443, 3, [0]], [0x1444, 3, [2]]]))
+    expect(auto?.dr_priority).toBe(true)
+    const fixed = readFujiShot(fujiJpeg([...CINESTILL_NOTES, [0x1443, 3, [1]], [0x1445, 3, [1]]]))
+    expect(fixed?.dr_priority).toBe(true)
+  })
+
+  it('reads a MakerNote longer than 4 KB', () => {
+    const padding: Entry = [0x2000, 7, Array.from({ length: 5000 }, () => 0)]
+    expect(readFujiShot(fujiJpeg([...CINESTILL_NOTES, padding]))?.film).toBe('Classic Neg')
+  })
+
   it('returns null without a Fuji MakerNote', () => {
     expect(readFujiShot(new Uint8Array([0xff, 0xd8, 0xff, 0xda]))).toBeNull()
     expect(readFujiShot(new Uint8Array(16))).toBeNull()
@@ -181,10 +194,22 @@ describe('compareShot', () => {
     expect(compareShot({ ...shot, shadow: 2, highlight: -2, color: 3 }, CINESTILL)).toBeNull()
   })
 
-  it('accepts a lower DR (low ISO) but not a higher one or Auto', () => {
-    expect(compareShot({ ...shot, dr: 200 }, { ...CINESTILL })?.kind).toBe('exact')
+  it('accepts a lower DR only below its minimum ISO', () => {
+    expect(compareShot({ ...shot, dr: 200, iso: 400 }, CINESTILL)?.kind).toBe('exact')
+    expect(compareShot({ ...shot, dr: 100, iso: 6400 }, CINESTILL)?.kind).toBe('close')
+    expect(compareShot({ ...shot, dr: 200 }, CINESTILL)?.kind).toBe('close')
     expect(compareShot({ ...shot, dr: 400 }, { ...CINESTILL, dr: 200 })?.kind).toBe('close')
+  })
+
+  it('counts Auto DR as a difference, with or without a recorded DR', () => {
     expect(compareShot({ ...shot, dr_setting: 'auto' }, CINESTILL)?.kind).toBe('close')
+    const { dr: _, ...noDr } = shot
+    expect(compareShot({ ...noDr, dr_setting: 'auto' }, CINESTILL)?.diffs).toEqual([
+      { field: 'dr', label: 'Dynamic range', want: 'DR400', got: 'Auto' },
+    ])
+    expect(compareShot({ ...noDr, dr_setting: 'auto' }, { ...CINESTILL, dr: 0 })?.kind).toBe(
+      'exact',
+    )
   })
 
   it('ranks exact matches first', () => {
