@@ -1,6 +1,8 @@
 # Fuji Recipe Sync
 
-Companion app for the ESP32 Fuji recipe remote (`~/.t3/projects/fujifilm-recipe-editor`).
+Companion app for the ESP32 Fuji recipe remote
+([angelo-hub/fujifilm-recipe-editor](https://github.com/angelo-hub/fujifilm-recipe-editor),
+[docs](https://angelo-hub.github.io/fujifilm-recipe-editor/)).
 Edit your film-simulation recipes on the phone, sync them to the remote, and write
 them into the X-M5's C1–C3 custom slots.
 
@@ -52,7 +54,8 @@ for its runtime permissions, iOS shows its own prompt.
 - Node 22 and pnpm 12 (`.tool-versions`; `corepack enable` or mise)
 - iOS: Xcode 26+, CocoaPods
 - Android: Android SDK with NDK 29, JDK 17
-- The remote running firmware 0.2.0 or newer (adds the Bluetooth service)
+- The remote running firmware 0.2.0 or newer (adds the Bluetooth service); 0.3.0+ for
+  over-the-air updates from the app
 
 ## First run
 
@@ -117,3 +120,26 @@ A recipe page can tag photos from your library (the system picker, no library pe
 Copies live in the app's documents folder. A tagged photo opens as a share card — the
 picture with the recipe under it — that shares as an image. "Share recipe as text" sends the
 settings lines, which the importer reads back; `fujirecipes://import?text=…` opens them.
+
+### Remote firmware updates
+
+Settings › Remote firmware compares the remote's version (from `hello`) with
+`firmware.json` of the firmware's latest GitHub release. **Update** downloads the
+image and streams it over the same Bluetooth link (`ota.*` in
+[docs/PROTOCOL.md](docs/PROTOCOL.md)); the remote checks the SHA-256, restarts into
+it and the app reconnects. Remotes on 0.2.0 get a link to the one-time USB install.
+The release lookup and base64 framing are in `packages/recipes/src/firmware.ts`, the
+download in `apps/fuji/lib/firmware.ts`. No native code is involved, so iOS and
+Android behave the same.
+
+## Releases
+
+[release-please](https://github.com/googleapis/release-please) reads Conventional
+Commits on `main` and keeps a release PR open. Merging it bumps the version in
+`package.json`, `apps/fuji/package.json` and `apps/fuji/app.json`, updates
+`CHANGELOG.md` and tags `vX.Y.Z`. The firmware is versioned and released separately
+in its own repository.
+
+## License
+
+[MIT](LICENSE). Not affiliated with or endorsed by Fujifilm.
