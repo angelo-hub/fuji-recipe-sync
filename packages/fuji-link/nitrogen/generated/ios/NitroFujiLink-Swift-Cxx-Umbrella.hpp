@@ -8,23 +8,35 @@
 #pragma once
 
 // Forward declarations of C++ defined types
+// Forward declaration of `CameraState` to properly resolve imports.
+namespace margelo::nitro::fujilink { enum class CameraState; }
+// Forward declaration of `HybridCameraUsbSpec` to properly resolve imports.
+namespace margelo::nitro::fujilink { class HybridCameraUsbSpec; }
 // Forward declaration of `HybridFujiLinkSpec` to properly resolve imports.
 namespace margelo::nitro::fujilink { class HybridFujiLinkSpec; }
 // Forward declaration of `LinkState` to properly resolve imports.
 namespace margelo::nitro::fujilink { enum class LinkState; }
+// Forward declaration of `PtpResponse` to properly resolve imports.
+namespace margelo::nitro::fujilink { struct PtpResponse; }
 // Forward declaration of `RemoteDevice` to properly resolve imports.
 namespace margelo::nitro::fujilink { struct RemoteDevice; }
 
 // Include C++ defined types
+#include "CameraState.hpp"
+#include "HybridCameraUsbSpec.hpp"
 #include "HybridFujiLinkSpec.hpp"
 #include "LinkState.hpp"
+#include "PtpResponse.hpp"
 #include "RemoteDevice.hpp"
+#include <NitroModules/ArrayBuffer.hpp>
 #include <NitroModules/Promise.hpp>
 #include <NitroModules/Result.hpp>
 #include <exception>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 // C++ helpers for Swift
 #include "NitroFujiLink-Swift-Cxx-Bridge.hpp"
@@ -36,6 +48,8 @@ namespace margelo::nitro::fujilink { struct RemoteDevice; }
 #include <NitroModules/DateToChronoDate.hpp>
 
 // Forward declarations of Swift defined types
+// Forward declaration of `HybridCameraUsbSpec_cxx` to properly resolve imports.
+namespace NitroFujiLink { class HybridCameraUsbSpec_cxx; }
 // Forward declaration of `HybridFujiLinkSpec_cxx` to properly resolve imports.
 namespace NitroFujiLink { class HybridFujiLinkSpec_cxx; }
 

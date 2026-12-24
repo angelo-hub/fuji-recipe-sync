@@ -153,6 +153,16 @@ export default function Settings(): React.JSX.Element {
 
       <FirmwareCard />
 
+      <Card title="Labs" padded={false}>
+        <ListRow
+          title="Camera over USB-C"
+          subtitle="Read the camera directly, without the remote"
+          leading={<IconTile name="cameraFill" color="orange" />}
+          onPress={() => router.push('/usb')}
+          last
+        />
+      </Card>
+
       <Card title="Library file" padded={false}>
         <ListRow
           title="Import recipes.json"

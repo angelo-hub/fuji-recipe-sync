@@ -2,7 +2,8 @@ require "json"
 
 package = JSON.parse(File.read(File.join(__dir__, "package.json")))
 
-# The Bluetooth LE link: a Swift Hybrid Object over CoreBluetooth. The Android
+# The Bluetooth LE link to the remote (CoreBluetooth) and the direct USB link to
+# the camera (ImageCaptureCore), as Swift Hybrid Objects. The Android
 # side (android/) implements the same spec in Kotlin.
 Pod::Spec.new do |s|
   s.name         = "NitroFujiLink"
@@ -18,7 +19,7 @@ Pod::Spec.new do |s|
   s.source_files = [
     "ios/**/*.{swift}",
   ]
-  s.frameworks = "CoreBluetooth"
+  s.frameworks = "CoreBluetooth", "ImageCaptureCore"
 
   s.pod_target_xcconfig = {
     "CLANG_CXX_LANGUAGE_STANDARD" => "c++20",

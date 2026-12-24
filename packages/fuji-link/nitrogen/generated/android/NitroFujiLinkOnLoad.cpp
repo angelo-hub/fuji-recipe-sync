@@ -15,6 +15,8 @@
 #include <fbjni/fbjni.h>
 #include <NitroModules/HybridObjectRegistry.hpp>
 
+#include "JHybridCameraUsbSpec.hpp"
+#include "JFunc_void_CameraState.hpp"
 #include "JHybridFujiLinkSpec.hpp"
 #include "JFunc_void_LinkState.hpp"
 #include "JFunc_void_std__string.hpp"
@@ -37,12 +39,22 @@ struct JHybridFujiLinkSpecImpl: public jni::JavaClass<JHybridFujiLinkSpecImpl, J
     return javaPart->getJHybridFujiLinkSpec();
   }
 };
+struct JHybridCameraUsbSpecImpl: public jni::JavaClass<JHybridCameraUsbSpecImpl, JHybridCameraUsbSpec::JavaPart> {
+  static constexpr auto kJavaDescriptor = "Lcom/margelo/nitro/fujilink/HybridCameraUsb;";
+  static std::shared_ptr<JHybridCameraUsbSpec> create() {
+    static const auto constructorFn = javaClassStatic()->getConstructor<JHybridCameraUsbSpecImpl::javaobject()>();
+    jni::local_ref<JHybridCameraUsbSpec::JavaPart> javaPart = javaClassStatic()->newObject(constructorFn);
+    return javaPart->getJHybridCameraUsbSpec();
+  }
+};
 
 void registerAllNatives() {
   using namespace margelo::nitro;
   using namespace margelo::nitro::fujilink;
 
   // Register native JNI methods
+  margelo::nitro::fujilink::JHybridCameraUsbSpec::CxxPart::registerNatives();
+  margelo::nitro::fujilink::JFunc_void_CameraState_cxx::registerNatives();
   margelo::nitro::fujilink::JHybridFujiLinkSpec::CxxPart::registerNatives();
   margelo::nitro::fujilink::JFunc_void_LinkState_cxx::registerNatives();
   margelo::nitro::fujilink::JFunc_void_std__string_cxx::registerNatives();
@@ -53,6 +65,12 @@ void registerAllNatives() {
     "FujiLink",
     []() -> std::shared_ptr<HybridObject> {
       return JHybridFujiLinkSpecImpl::create();
+    }
+  );
+  HybridObjectRegistry::registerHybridObjectConstructor(
+    "CameraUsb",
+    []() -> std::shared_ptr<HybridObject> {
+      return JHybridCameraUsbSpecImpl::create();
     }
   );
 }

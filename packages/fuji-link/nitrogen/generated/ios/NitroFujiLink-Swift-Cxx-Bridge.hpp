@@ -8,28 +8,45 @@
 #pragma once
 
 // Forward declarations of C++ defined types
+// Forward declaration of `ArrayBufferHolder` to properly resolve imports.
+namespace NitroModules { class ArrayBufferHolder; }
+// Forward declaration of `CameraState` to properly resolve imports.
+namespace margelo::nitro::fujilink { enum class CameraState; }
+// Forward declaration of `HybridCameraUsbSpec` to properly resolve imports.
+namespace margelo::nitro::fujilink { class HybridCameraUsbSpec; }
 // Forward declaration of `HybridFujiLinkSpec` to properly resolve imports.
 namespace margelo::nitro::fujilink { class HybridFujiLinkSpec; }
 // Forward declaration of `LinkState` to properly resolve imports.
 namespace margelo::nitro::fujilink { enum class LinkState; }
+// Forward declaration of `PtpResponse` to properly resolve imports.
+namespace margelo::nitro::fujilink { struct PtpResponse; }
 // Forward declaration of `RemoteDevice` to properly resolve imports.
 namespace margelo::nitro::fujilink { struct RemoteDevice; }
 
 // Forward declarations of Swift defined types
+// Forward declaration of `HybridCameraUsbSpec_cxx` to properly resolve imports.
+namespace NitroFujiLink { class HybridCameraUsbSpec_cxx; }
 // Forward declaration of `HybridFujiLinkSpec_cxx` to properly resolve imports.
 namespace NitroFujiLink { class HybridFujiLinkSpec_cxx; }
 
 // Include C++ defined types
+#include "CameraState.hpp"
+#include "HybridCameraUsbSpec.hpp"
 #include "HybridFujiLinkSpec.hpp"
 #include "LinkState.hpp"
+#include "PtpResponse.hpp"
 #include "RemoteDevice.hpp"
+#include <NitroModules/ArrayBuffer.hpp>
+#include <NitroModules/ArrayBufferHolder.hpp>
 #include <NitroModules/Promise.hpp>
 #include <NitroModules/PromiseHolder.hpp>
 #include <NitroModules/Result.hpp>
 #include <exception>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 /**
  * Contains specialized versions of C++ templated types so they can be accessed from Swift,
@@ -37,6 +54,183 @@ namespace NitroFujiLink { class HybridFujiLinkSpec_cxx; }
  */
 namespace margelo::nitro::fujilink::bridge::swift {
 
+  // pragma MARK: std::function<void(CameraState /* state */)>
+  /**
+   * Specialized version of `std::function<void(CameraState)>`.
+   */
+  using Func_void_CameraState = std::function<void(CameraState /* state */)>;
+  /**
+   * Wrapper class for a `std::function<void(CameraState / * state * /)>`, this can be used from Swift.
+   */
+  class Func_void_CameraState_Wrapper final {
+  public:
+    explicit Func_void_CameraState_Wrapper(std::function<void(CameraState /* state */)>&& func): _function(std::make_unique<std::function<void(CameraState /* state */)>>(std::move(func))) {}
+    inline void call(int state) const noexcept {
+      _function->operator()(static_cast<CameraState>(state));
+    }
+  private:
+    std::unique_ptr<std::function<void(CameraState /* state */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_CameraState create_Func_void_CameraState(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_CameraState_Wrapper wrap_Func_void_CameraState(Func_void_CameraState value) noexcept {
+    return Func_void_CameraState_Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::shared_ptr<Promise<std::string>>
+  /**
+   * Specialized version of `std::shared_ptr<Promise<std::string>>`.
+   */
+  using std__shared_ptr_Promise_std__string__ = std::shared_ptr<Promise<std::string>>;
+  inline std::shared_ptr<Promise<std::string>> create_std__shared_ptr_Promise_std__string__() noexcept {
+    return Promise<std::string>::create();
+  }
+  inline PromiseHolder<std::string> wrap_std__shared_ptr_Promise_std__string__(std::shared_ptr<Promise<std::string>> promise) noexcept {
+    return PromiseHolder<std::string>(std::move(promise));
+  }
+  
+  // pragma MARK: std::function<void(const std::string& /* result */)>
+  /**
+   * Specialized version of `std::function<void(const std::string&)>`.
+   */
+  using Func_void_std__string = std::function<void(const std::string& /* result */)>;
+  /**
+   * Wrapper class for a `std::function<void(const std::string& / * result * /)>`, this can be used from Swift.
+   */
+  class Func_void_std__string_Wrapper final {
+  public:
+    explicit Func_void_std__string_Wrapper(std::function<void(const std::string& /* result */)>&& func): _function(std::make_unique<std::function<void(const std::string& /* result */)>>(std::move(func))) {}
+    inline void call(std::string result) const noexcept {
+      _function->operator()(result);
+    }
+  private:
+    std::unique_ptr<std::function<void(const std::string& /* result */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_std__string create_Func_void_std__string(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_std__string_Wrapper wrap_Func_void_std__string(Func_void_std__string value) noexcept {
+    return Func_void_std__string_Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::function<void(const std::exception_ptr& /* error */)>
+  /**
+   * Specialized version of `std::function<void(const std::exception_ptr&)>`.
+   */
+  using Func_void_std__exception_ptr = std::function<void(const std::exception_ptr& /* error */)>;
+  /**
+   * Wrapper class for a `std::function<void(const std::exception_ptr& / * error * /)>`, this can be used from Swift.
+   */
+  class Func_void_std__exception_ptr_Wrapper final {
+  public:
+    explicit Func_void_std__exception_ptr_Wrapper(std::function<void(const std::exception_ptr& /* error */)>&& func): _function(std::make_unique<std::function<void(const std::exception_ptr& /* error */)>>(std::move(func))) {}
+    inline void call(std::exception_ptr error) const noexcept {
+      _function->operator()(error);
+    }
+  private:
+    std::unique_ptr<std::function<void(const std::exception_ptr& /* error */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_std__exception_ptr create_Func_void_std__exception_ptr(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_std__exception_ptr_Wrapper wrap_Func_void_std__exception_ptr(Func_void_std__exception_ptr value) noexcept {
+    return Func_void_std__exception_ptr_Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::vector<double>
+  /**
+   * Specialized version of `std::vector<double>`.
+   */
+  using std__vector_double_ = std::vector<double>;
+  inline std::vector<double> create_std__vector_double_(size_t size) noexcept {
+    std::vector<double> vector;
+    vector.reserve(size);
+    return vector;
+  }
+  
+  // pragma MARK: std::shared_ptr<Promise<PtpResponse>>
+  /**
+   * Specialized version of `std::shared_ptr<Promise<PtpResponse>>`.
+   */
+  using std__shared_ptr_Promise_PtpResponse__ = std::shared_ptr<Promise<PtpResponse>>;
+  inline std::shared_ptr<Promise<PtpResponse>> create_std__shared_ptr_Promise_PtpResponse__() noexcept {
+    return Promise<PtpResponse>::create();
+  }
+  inline PromiseHolder<PtpResponse> wrap_std__shared_ptr_Promise_PtpResponse__(std::shared_ptr<Promise<PtpResponse>> promise) noexcept {
+    return PromiseHolder<PtpResponse>(std::move(promise));
+  }
+  
+  // pragma MARK: std::function<void(const PtpResponse& /* result */)>
+  /**
+   * Specialized version of `std::function<void(const PtpResponse&)>`.
+   */
+  using Func_void_PtpResponse = std::function<void(const PtpResponse& /* result */)>;
+  /**
+   * Wrapper class for a `std::function<void(const PtpResponse& / * result * /)>`, this can be used from Swift.
+   */
+  class Func_void_PtpResponse_Wrapper final {
+  public:
+    explicit Func_void_PtpResponse_Wrapper(std::function<void(const PtpResponse& /* result */)>&& func): _function(std::make_unique<std::function<void(const PtpResponse& /* result */)>>(std::move(func))) {}
+    inline void call(PtpResponse result) const noexcept {
+      _function->operator()(result);
+    }
+  private:
+    std::unique_ptr<std::function<void(const PtpResponse& /* result */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_PtpResponse create_Func_void_PtpResponse(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_PtpResponse_Wrapper wrap_Func_void_PtpResponse(Func_void_PtpResponse value) noexcept {
+    return Func_void_PtpResponse_Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::optional<std::shared_ptr<ArrayBuffer>>
+  /**
+   * Specialized version of `std::optional<std::shared_ptr<ArrayBuffer>>`.
+   */
+  using std__optional_std__shared_ptr_ArrayBuffer__ = std::optional<std::shared_ptr<ArrayBuffer>>;
+  inline std::optional<std::shared_ptr<ArrayBuffer>> create_std__optional_std__shared_ptr_ArrayBuffer__(const std::shared_ptr<ArrayBuffer>& value) noexcept {
+    return std::optional<std::shared_ptr<ArrayBuffer>>(value);
+  }
+  inline bool has_value_std__optional_std__shared_ptr_ArrayBuffer__(const std::optional<std::shared_ptr<ArrayBuffer>>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::shared_ptr<ArrayBuffer> get_std__optional_std__shared_ptr_ArrayBuffer__(const std::optional<std::shared_ptr<ArrayBuffer>>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::shared_ptr<HybridCameraUsbSpec>
+  /**
+   * Specialized version of `std::shared_ptr<HybridCameraUsbSpec>`.
+   */
+  using std__shared_ptr_HybridCameraUsbSpec_ = std::shared_ptr<HybridCameraUsbSpec>;
+  std::shared_ptr<HybridCameraUsbSpec> create_std__shared_ptr_HybridCameraUsbSpec_(void* NON_NULL swiftUnsafePointer) noexcept;
+  void* NON_NULL get_std__shared_ptr_HybridCameraUsbSpec_(std__shared_ptr_HybridCameraUsbSpec_ cppType);
+  
+  // pragma MARK: std::weak_ptr<HybridCameraUsbSpec>
+  using std__weak_ptr_HybridCameraUsbSpec_ = std::weak_ptr<HybridCameraUsbSpec>;
+  inline std__weak_ptr_HybridCameraUsbSpec_ weakify_std__shared_ptr_HybridCameraUsbSpec_(const std::shared_ptr<HybridCameraUsbSpec>& strong) noexcept { return strong; }
+  
+  // pragma MARK: Result<void>
+  using Result_void_ = Result<void>;
+  inline Result_void_ create_Result_void_() noexcept {
+    return Result<void>::withValue();
+  }
+  inline Result_void_ create_Result_void_(const std::exception_ptr& error) noexcept {
+    return Result<void>::withError(error);
+  }
+  
+  // pragma MARK: Result<std::shared_ptr<Promise<std::string>>>
+  using Result_std__shared_ptr_Promise_std__string___ = Result<std::shared_ptr<Promise<std::string>>>;
+  inline Result_std__shared_ptr_Promise_std__string___ create_Result_std__shared_ptr_Promise_std__string___(const std::shared_ptr<Promise<std::string>>& value) noexcept {
+    return Result<std::shared_ptr<Promise<std::string>>>::withValue(value);
+  }
+  inline Result_std__shared_ptr_Promise_std__string___ create_Result_std__shared_ptr_Promise_std__string___(const std::exception_ptr& error) noexcept {
+    return Result<std::shared_ptr<Promise<std::string>>>::withError(error);
+  }
+  
+  // pragma MARK: Result<std::shared_ptr<Promise<PtpResponse>>>
+  using Result_std__shared_ptr_Promise_PtpResponse___ = Result<std::shared_ptr<Promise<PtpResponse>>>;
+  inline Result_std__shared_ptr_Promise_PtpResponse___ create_Result_std__shared_ptr_Promise_PtpResponse___(const std::shared_ptr<Promise<PtpResponse>>& value) noexcept {
+    return Result<std::shared_ptr<Promise<PtpResponse>>>::withValue(value);
+  }
+  inline Result_std__shared_ptr_Promise_PtpResponse___ create_Result_std__shared_ptr_Promise_PtpResponse___(const std::exception_ptr& error) noexcept {
+    return Result<std::shared_ptr<Promise<PtpResponse>>>::withError(error);
+  }
+  
   // pragma MARK: std::function<void(LinkState /* state */)>
   /**
    * Specialized version of `std::function<void(LinkState)>`.
@@ -57,28 +251,6 @@ namespace margelo::nitro::fujilink::bridge::swift {
   Func_void_LinkState create_Func_void_LinkState(void* NON_NULL swiftClosureWrapper) noexcept;
   inline Func_void_LinkState_Wrapper wrap_Func_void_LinkState(Func_void_LinkState value) noexcept {
     return Func_void_LinkState_Wrapper(std::move(value));
-  }
-  
-  // pragma MARK: std::function<void(const std::string& /* line */)>
-  /**
-   * Specialized version of `std::function<void(const std::string&)>`.
-   */
-  using Func_void_std__string = std::function<void(const std::string& /* line */)>;
-  /**
-   * Wrapper class for a `std::function<void(const std::string& / * line * /)>`, this can be used from Swift.
-   */
-  class Func_void_std__string_Wrapper final {
-  public:
-    explicit Func_void_std__string_Wrapper(std::function<void(const std::string& /* line */)>&& func): _function(std::make_unique<std::function<void(const std::string& /* line */)>>(std::move(func))) {}
-    inline void call(std::string line) const noexcept {
-      _function->operator()(line);
-    }
-  private:
-    std::unique_ptr<std::function<void(const std::string& /* line */)>> _function;
-  } SWIFT_NONCOPYABLE;
-  Func_void_std__string create_Func_void_std__string(void* NON_NULL swiftClosureWrapper) noexcept;
-  inline Func_void_std__string_Wrapper wrap_Func_void_std__string(Func_void_std__string value) noexcept {
-    return Func_void_std__string_Wrapper(std::move(value));
   }
   
   // pragma MARK: std::function<void(const RemoteDevice& /* device */)>
@@ -137,28 +309,6 @@ namespace margelo::nitro::fujilink::bridge::swift {
     return Func_void_double_Wrapper(std::move(value));
   }
   
-  // pragma MARK: std::function<void(const std::exception_ptr& /* error */)>
-  /**
-   * Specialized version of `std::function<void(const std::exception_ptr&)>`.
-   */
-  using Func_void_std__exception_ptr = std::function<void(const std::exception_ptr& /* error */)>;
-  /**
-   * Wrapper class for a `std::function<void(const std::exception_ptr& / * error * /)>`, this can be used from Swift.
-   */
-  class Func_void_std__exception_ptr_Wrapper final {
-  public:
-    explicit Func_void_std__exception_ptr_Wrapper(std::function<void(const std::exception_ptr& /* error */)>&& func): _function(std::make_unique<std::function<void(const std::exception_ptr& /* error */)>>(std::move(func))) {}
-    inline void call(std::exception_ptr error) const noexcept {
-      _function->operator()(error);
-    }
-  private:
-    std::unique_ptr<std::function<void(const std::exception_ptr& /* error */)>> _function;
-  } SWIFT_NONCOPYABLE;
-  Func_void_std__exception_ptr create_Func_void_std__exception_ptr(void* NON_NULL swiftClosureWrapper) noexcept;
-  inline Func_void_std__exception_ptr_Wrapper wrap_Func_void_std__exception_ptr(Func_void_std__exception_ptr value) noexcept {
-    return Func_void_std__exception_ptr_Wrapper(std::move(value));
-  }
-  
   // pragma MARK: std::shared_ptr<Promise<void>>
   /**
    * Specialized version of `std::shared_ptr<Promise<void>>`.
@@ -204,15 +354,6 @@ namespace margelo::nitro::fujilink::bridge::swift {
   // pragma MARK: std::weak_ptr<HybridFujiLinkSpec>
   using std__weak_ptr_HybridFujiLinkSpec_ = std::weak_ptr<HybridFujiLinkSpec>;
   inline std__weak_ptr_HybridFujiLinkSpec_ weakify_std__shared_ptr_HybridFujiLinkSpec_(const std::shared_ptr<HybridFujiLinkSpec>& strong) noexcept { return strong; }
-  
-  // pragma MARK: Result<void>
-  using Result_void_ = Result<void>;
-  inline Result_void_ create_Result_void_() noexcept {
-    return Result<void>::withValue();
-  }
-  inline Result_void_ create_Result_void_(const std::exception_ptr& error) noexcept {
-    return Result<void>::withError(error);
-  }
   
   // pragma MARK: Result<std::shared_ptr<Promise<double>>>
   using Result_std__shared_ptr_Promise_double___ = Result<std::shared_ptr<Promise<double>>>;

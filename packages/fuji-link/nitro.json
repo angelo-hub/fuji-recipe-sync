@@ -18,6 +18,16 @@
         "language": "kotlin",
         "implementationClassName": "HybridFujiLink"
       }
+    },
+    "CameraUsb": {
+      "ios": {
+        "language": "swift",
+        "implementationClassName": "HybridCameraUsb"
+      },
+      "android": {
+        "language": "kotlin",
+        "implementationClassName": "HybridCameraUsb"
+      }
     }
   },
   "ignorePaths": ["**/node_modules", "**/lib"],

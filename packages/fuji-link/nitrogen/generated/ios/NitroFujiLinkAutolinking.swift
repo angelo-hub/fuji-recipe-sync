@@ -23,4 +23,16 @@ public final class NitroFujiLinkAutolinking {
   public static func isFujiLinkRecyclable() -> Bool {
     return HybridFujiLink.self is any RecyclableView.Type
   }
+  
+  public static func createCameraUsb() -> bridge.std__shared_ptr_HybridCameraUsbSpec_ {
+    let hybridObject = HybridCameraUsb()
+    return { () -> bridge.std__shared_ptr_HybridCameraUsbSpec_ in
+      let __cxxWrapped = hybridObject.getCxxWrapper()
+      return __cxxWrapped.getCxxPart()
+    }()
+  }
+  
+  public static func isCameraUsbRecyclable() -> Bool {
+    return HybridCameraUsb.self is any RecyclableView.Type
+  }
 }
