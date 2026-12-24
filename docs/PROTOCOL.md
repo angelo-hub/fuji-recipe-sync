@@ -34,14 +34,18 @@ Long operations may send `progress` events with the same `id` before the reply.
 The device also sends unsolicited events, which have an `event` field and no
 `id`.
 
-| op            | request fields              | reply fields                                                                               |
-| ------------- | --------------------------- | ------------------------------------------------------------------------------------------ |
-| `hello`       | `app` (version string)      | `fw`, `camera` (see below), `library` `{count, rev}`                                       |
-| `library.get` |                             | `recipes` (array of Recipe), `rev`                                                         |
-| `library.put` | `recipes` (array of Recipe) | `count`, `rev`; the device stores the list (max 32) and shows it in its menu               |
-| `slots`       |                             | `slots`: `[{slot, recipe \| null, error?}]` for C1–C3, read from the camera                |
-| `slot.write`  | `slot` (1–3), `recipe`      | `slot`, `recipe` (read back). Progress events: `{"id":n,"event":"progress","step":"film"}` |
-| `slot.undo`   | `slot` (1–3)                | `slot`, `recipe` (restored)                                                                |
+| op            | request fields                 | reply fields                                                                               |
+| ------------- | ------------------------------ | ------------------------------------------------------------------------------------------ |
+| `hello`       | `app` (version string)         | `fw`, `camera` (see below), `library` `{count, rev}`, `ota` (true from 0.3.0)              |
+| `library.get` |                                | `recipes` (array of Recipe), `rev`                                                         |
+| `library.put` | `recipes` (array of Recipe)    | `count`, `rev`; the device stores the list (max 32) and shows it in its menu               |
+| `slots`       |                                | `slots`: `[{slot, recipe \| null, error?}]` for C1–C3, read from the camera                |
+| `slot.write`  | `slot` (1–3), `recipe`         | `slot`, `recipe` (read back). Progress events: `{"id":n,"event":"progress","step":"film"}` |
+| `slot.undo`   | `slot` (1–3)                   | `slot`, `recipe` (restored)                                                                |
+| `ota.begin`   | `size` (bytes), `sha256` (hex) | `chunk`: the most raw bytes one `ota.data` may carry (8192)                                |
+| `ota.data`    | `off`, `data` (base64)         | `received` (bytes so far); `off` must equal it                                             |
+| `ota.end`     |                                | the remote checks the SHA-256, switches app slots and restarts ~0.5 s after replying       |
+| `ota.abort`   |                                | drops the partial image                                                                    |
 
 `camera` is `{"state": "none" | "opening" | "ready" | "error" | "wrong-mode", "model"?: string, "error"?: string}`.
 
@@ -103,3 +107,17 @@ sent, so they survive a push and a pull.
   Values are the camera's steps (64…51200).
 - `ev`: exposure compensation `[from, to]` in 1/3 stops (0.33, 0.67), −5…5.
 - `dr_priority`: `off`, `weak`, `strong` or `auto`.
+
+## Firmware update (0.3.0+)
+
+The app downloads `firmware.json` and the image named in it from the
+[firmware's latest GitHub release](https://github.com/angelo-hub/fujifilm-recipe-editor/releases/latest),
+then sends `ota.begin`, one `ota.data` per `chunk` bytes in order, waiting for each
+reply, and `ota.end`. The image goes into the inactive app slot; the remote refuses
+images whose project name is not `fuji-recipe-remote`, and checks the SHA-256 at
+`ota.end`. The new firmware boots on trial and rolls back if it fails to start.
+An error reply, `ota.abort` or a disconnect cancels the update and leaves the
+running firmware alone.
+
+Firmware 0.2.0 has a single app slot and no `ota` in `hello`; it has to be
+flashed over USB once (see the firmware docs).
