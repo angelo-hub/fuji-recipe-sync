@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } fro
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import {
+  NO_MESSAGES,
   STARTERS,
   assistantMode,
   statusNote,
@@ -82,7 +83,7 @@ export default function AssistantScreen(): React.JSX.Element {
   const backend = useAssistant((s) => s.backend)
   const progress = useAssistant((s) => s.progress)
   const busy = useAssistant((s) => s.busy)
-  const messages = useAssistant((s) => s.chats[id] ?? [])
+  const messages = useAssistant((s) => s.chats[id] ?? NO_MESSAGES)
   const [input, setInput] = useState('')
   const scroll = useRef<ScrollView>(null)
   const sentPrompt = useRef(false)

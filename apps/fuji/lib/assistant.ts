@@ -65,6 +65,13 @@ const model: LanguageModel = {
   },
 }
 
+/**
+ * The chat of a recipe with no messages yet. One shared array, so a selector like
+ * `s.chats[id] ?? NO_MESSAGES` returns the same value each time; a fresh `[]`
+ * makes zustand re-render without end ("Maximum update depth exceeded").
+ */
+export const NO_MESSAGES: readonly ChatMessage[] = Object.freeze([])
+
 let seq = 0
 const msgId = (): string => `${Date.now().toString(36)}-${seq++}`
 
