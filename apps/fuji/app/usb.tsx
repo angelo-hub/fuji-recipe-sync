@@ -166,8 +166,12 @@ export default function DirectUsb(): React.JSX.Element {
           loading={busy}
           onPress={() => void connectAndRead()}
         />
-        {state === 'ready' ? (
-          <Button title="Disconnect" variant="secondary" onPress={disconnect} />
+        {state === 'ready' || busy ? (
+          <Button
+            title={state === 'ready' ? 'Disconnect' : 'Cancel'}
+            variant="secondary"
+            onPress={disconnect}
+          />
         ) : null}
       </View>
 

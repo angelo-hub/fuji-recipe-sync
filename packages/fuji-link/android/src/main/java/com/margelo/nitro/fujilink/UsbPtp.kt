@@ -20,6 +20,7 @@ import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.SecureRandom
 
 /**
  * A PTP camera on the phone's USB port, through the Android USB host API with
@@ -40,6 +41,7 @@ internal class UsbPtp(private val context: Context, private val listener: (State
   companion object {
     private const val TAG = "FujiUsb"
     private const val ACTION_PERMISSION = "com.margelo.nitro.fujilink.USB_PERMISSION"
+    private const val EXTRA_TOKEN = "com.margelo.nitro.fujilink.TOKEN"
     private const val TYPE_COMMAND = 1
     private const val TYPE_DATA = 2
     private const val TYPE_RESPONSE = 3
@@ -50,6 +52,13 @@ internal class UsbPtp(private val context: Context, private val listener: (State
     private const val RC_SESSION_ALREADY_OPEN = 0x201E
     /** Largest single bulk transfer that works on every API level. */
     private const val CHUNK = 16 * 1024
+    /**
+     * Ceiling on one incoming container. Property values are a few hundred
+     * bytes; this only stops a misbehaving device from filling app memory.
+     */
+    private const val MAX_CONTAINER = 4 * 1024 * 1024
+    /** OpenSession's own limit when the open() deadline is further away. */
+    private const val OPEN_SESSION_MS = 5000L
     private const val NO_CAMERA =
       "No camera found. Connect it with a USB-C cable and set Connection Setting to USB RAW CONV./BACKUP RESTORE."
   }
@@ -73,19 +82,37 @@ internal class UsbPtp(private val context: Context, private val listener: (State
 
   private var pendingOpen: ((Result<String>) -> Unit)? = null
   private var openTimeout: Runnable? = null
+  private var openDeadline = 0L
+
+  // The permission request in flight. Before API 33 the result receiver
+  // can't be registered as not-exported, so any app could send ACTION_PERMISSION.
+  // A random token that only our PendingIntent carries authenticates the
+  // answer and ties it to this request and device.
+  private val random = SecureRandom()
+  private var permissionToken: Long? = null
+  private var permissionDevice: String? = null
 
   private val receiver = object : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
       val dev = intent.usbDevice() ?: return
       handler.post {
         when (intent.action) {
-          UsbManager.ACTION_USB_DEVICE_ATTACHED -> if (pendingOpen != null && device == null) tryOpen()
+          UsbManager.ACTION_USB_DEVICE_ATTACHED ->
+            if (pendingOpen != null && device == null && permissionToken == null) tryOpen()
           UsbManager.ACTION_USB_DEVICE_DETACHED -> if (dev.deviceName == device?.deviceName) detach()
           ACTION_PERMISSION -> {
-            // Only for an open() still waiting: an answer after its timeout or
-            // after close() must not open the camera.
-            if (pendingOpen == null) return@post
-            if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
+            // Only the answer to the request still waiting: not one after its
+            // timeout or close(), and not one some other app made up.
+            val token = permissionToken
+            if (pendingOpen == null || token == null) return@post
+            if (intent.getLongExtra(EXTRA_TOKEN, 0L) != token || dev.deviceName != permissionDevice) {
+              Log.w(TAG, "ignoring a USB permission result that is not ours")
+              return@post
+            }
+            permissionToken = null
+            permissionDevice = null
+            // The OS grant decides, not the broadcast's flag.
+            if (manager?.hasPermission(dev) == true) {
               tryOpen()
             } else {
               setState(State.UNAUTHORIZED)
@@ -130,6 +157,7 @@ internal class UsbPtp(private val context: Context, private val listener: (State
       }
       finishOpen(Result.failure(PtpException("Superseded by a newer open()")))
       pendingOpen = done
+      openDeadline = SystemClock.uptimeMillis() + timeoutMs
       val timeout = Runnable { finishOpen(Result.failure(PtpException(NO_CAMERA))) }
       openTimeout = timeout
       handler.postDelayed(timeout, timeoutMs)
@@ -184,6 +212,8 @@ internal class UsbPtp(private val context: Context, private val listener: (State
   private fun finishOpen(result: Result<String>) {
     openTimeout?.let { handler.removeCallbacks(it) }
     openTimeout = null
+    permissionToken = null
+    permissionDevice = null
     val done = pendingOpen ?: return
     pendingOpen = null
     done(result)
@@ -194,13 +224,22 @@ internal class UsbPtp(private val context: Context, private val listener: (State
     val mgr = manager ?: return
     val dev = mgr.deviceList.values.firstOrNull { ptpInterface(it) != null } ?: return
     if (!mgr.hasPermission(dev)) {
-      val intent = Intent(ACTION_PERMISSION).setPackage(context.packageName)
-      val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+      val token = random.nextLong().takeIf { it != 0L } ?: 1L
+      permissionToken = token
+      permissionDevice = dev.deviceName
+      val intent = Intent(ACTION_PERMISSION).setPackage(context.packageName).putExtra(EXTRA_TOKEN, token)
+      // UPDATE_CURRENT so a reused PendingIntent carries this request's token.
+      val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+      val flags = mutable or PendingIntent.FLAG_UPDATE_CURRENT
       mgr.requestPermission(dev, PendingIntent.getBroadcast(context, 0, intent, flags))
       return
     }
     try {
-      openDevice(mgr, dev)
+      // The whole open() shares one deadline, session setup included.
+      val left = openDeadline - SystemClock.uptimeMillis()
+      if (left <= 0) throw PtpException(NO_CAMERA)
+      openDevice(mgr, dev, minOf(left, OPEN_SESSION_MS))
+      if (SystemClock.uptimeMillis() > openDeadline) throw PtpException(NO_CAMERA)
       setState(State.READY)
       finishOpen(Result.success(model))
     } catch (e: Exception) {
@@ -215,7 +254,7 @@ internal class UsbPtp(private val context: Context, private val listener: (State
       it.interfaceClass == UsbConstants.USB_CLASS_STILL_IMAGE
     }
 
-  private fun openDevice(mgr: UsbManager, dev: UsbDevice) {
+  private fun openDevice(mgr: UsbManager, dev: UsbDevice, sessionTimeoutMs: Long) {
     setState(State.OPENING)
     val intf = ptpInterface(dev) ?: throw PtpException("Not a PTP camera")
     var inEp: UsbEndpoint? = null
@@ -239,7 +278,7 @@ internal class UsbPtp(private val context: Context, private val listener: (State
 
     // OpenSession uses transaction id 0 and session id 1.
     transactionId = 0
-    val reply = transactNow(OP_OPEN_SESSION, longArrayOf(1), null, 5000)
+    val reply = transactNow(OP_OPEN_SESSION, longArrayOf(1), null, sessionTimeoutMs)
     if (reply.code != RC_OK && reply.code != RC_SESSION_ALREADY_OPEN) {
       throw PtpException("OpenSession refused: 0x%04X".format(reply.code))
     }
@@ -331,6 +370,7 @@ internal class UsbPtp(private val context: Context, private val listener: (State
       if (expected < 0 && acc.size() >= 4) {
         expected = ByteBuffer.wrap(acc.toByteArray(), 0, 4).order(ByteOrder.LITTLE_ENDIAN).int
         if (expected < HEADER) throw PtpException("Malformed PTP container")
+        if (expected > MAX_CONTAINER) throw PtpException("PTP container too large: $expected bytes")
       }
     }
     return acc.toByteArray().copyOf(expected)
