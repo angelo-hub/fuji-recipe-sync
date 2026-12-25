@@ -2,6 +2,7 @@ import {
   type CameraStatus,
   FUJI_MODE_RAW_CONV_BACKUP,
   FujiProp,
+  getDeviceInfo,
   getProp,
   hex16,
   type PtpTransact,
@@ -29,8 +30,12 @@ import { readJson, writeJson } from './storage'
 export interface UsbStore {
   state: CameraState
   model: string
-  /** USB mode the camera reported; slots need FUJI_MODE_RAW_CONV_BACKUP. */
+  /** USB mode the camera reported; slots need FUJI_MODE_RAW_CONV_BACKUP. Null until read. */
   mode: number | null
+  /** Model and serial number, which tell one body from another. Null if the serial is unknown. */
+  cameraId: string | null
+  /** Counts successful connections, so an action can tell it is still on the same one. */
+  connection: number
   connecting: boolean
   slots: SlotContent[] | null
   slotsLoading: boolean
@@ -50,9 +55,16 @@ export interface UsbStore {
   clearLog: () => void
 }
 
-// Backups per camera model, so one camera's undo never reaches another.
-const BACKUPS_KEY = 'usb:v2:backups'
-type BackupStore = Record<string, Partial<Record<Slot, SlotBackup>>>
+// Undo backups per camera body (model and serial number), so one camera's
+// backup never reaches another, even of the same model. `failed` lists slots
+// whose last write or undo failed after the backup was taken: their backup is
+// the slot as it was before, and must survive retries, reconnects and restarts.
+const BACKUPS_KEY = 'usb:v3:backups'
+interface CameraBackups {
+  backups: Partial<Record<Slot, SlotBackup>>
+  failed: Slot[]
+}
+type BackupStore = Record<string, CameraBackups>
 const OPEN_TIMEOUT_MS = 10_000
 
 function message(e: unknown): string {
@@ -71,9 +83,11 @@ export function usbCameraStatus(
 ): CameraStatus | null {
   switch (s.state) {
     case 'ready':
-      return s.mode !== null && s.mode !== FUJI_MODE_RAW_CONV_BACKUP
-        ? { state: 'wrong-mode', model: s.model }
-        : { state: 'ready', model: s.model }
+      // Slots open up only once the mode is read and right.
+      if (s.mode === null) return { state: 'opening' }
+      return s.mode === FUJI_MODE_RAW_CONV_BACKUP
+        ? { state: 'ready', model: s.model }
+        : { state: 'wrong-mode', model: s.model }
     case 'opening':
       return { state: 'opening' }
     default:
@@ -90,11 +104,18 @@ function createStore(): UseBoundStore<StoreApi<UsbStore>> {
       set((s) => ({ log: [...s.log.slice(-299), `${stamp} ${line}`] }))
     }
 
+    // Bumped when a connection ends, so work queued or running for it stops.
+    let generation = 0
+
     // One transaction sequence at a time: a slot read selects slots, so a
-    // write must not interleave with it.
+    // write must not interleave with it. Work queued during one connection
+    // never runs against the next camera.
     let queue: Promise<unknown> = Promise.resolve()
     const exclusive = <T>(run: () => Promise<T>): Promise<T> => {
-      const next = queue.then(run, run)
+      const mine = generation
+      const guarded = (): Promise<T> =>
+        generation === mine ? run() : Promise.reject(new Error('The camera was disconnected'))
+      const next = queue.then(guarded, guarded)
       queue = next.catch(() => {})
       return next
     }
@@ -113,11 +134,8 @@ function createStore(): UseBoundStore<StoreApi<UsbStore>> {
       }
     }
 
-    // Bumped when a connection ends, so results from it that land later are dropped.
-    let generation = 0
-    // Slots whose last write failed after their backup was taken: the backup is
-    // the slot as it was before the first attempt, and a retry must keep it.
-    const failed = new Set<Slot>()
+    // This camera's slots whose backup must be kept (see BACKUPS_KEY).
+    let failed = new Set<Slot>()
 
     usb.setListener((state) => {
       const was = get().state
@@ -125,20 +143,30 @@ function createStore(): UseBoundStore<StoreApi<UsbStore>> {
       set({ state, model: usb.model })
       if (was === 'ready' && state !== 'ready') {
         generation += 1
-        failed.clear()
-        set({ slots: null, mode: null, backups: {} })
+        failed = new Set()
+        set({ slots: null, mode: null, cameraId: null, backups: {} })
         haptic('warn')
       }
     })
 
-    const saveBackup = (slot: Slot, backup: SlotBackup | undefined): void => {
-      const model = get().model || 'camera'
+    // Persisted only when the camera's serial is known; otherwise kept for this connection.
+    const persist = (backups: UsbStore['backups']): void => {
+      set({ backups })
+      const id = get().cameraId
+      if (id === null) return
       const all = readJson<BackupStore>(BACKUPS_KEY) ?? {}
-      const mine = { ...all[model] }
-      if (backup === undefined) delete mine[slot]
-      else mine[slot] = backup
-      writeJson(BACKUPS_KEY, { ...all, [model]: mine })
-      set({ backups: mine })
+      writeJson(BACKUPS_KEY, { ...all, [id]: { backups, failed: [...failed] } })
+    }
+
+    const saveBackup = (slot: Slot, backup: SlotBackup | undefined): void => {
+      const { [slot]: _old, ...rest } = get().backups
+      persist(backup === undefined ? rest : { ...rest, [slot]: backup })
+    }
+
+    const markFailed = (slot: Slot, on: boolean): void => {
+      if (on) failed.add(slot)
+      else failed.delete(slot)
+      persist(get().backups)
     }
 
     const setSlot = (content: SlotContent): void =>
@@ -153,6 +181,8 @@ function createStore(): UseBoundStore<StoreApi<UsbStore>> {
       state: usb.state,
       model: usb.model,
       mode: null,
+      cameraId: null,
+      connection: 0,
       connecting: false,
       slots: null,
       slotsLoading: false,
@@ -167,13 +197,31 @@ function createStore(): UseBoundStore<StoreApi<UsbStore>> {
         try {
           const model = await usb.open(OPEN_TIMEOUT_MS)
           note(`opened ${model}`)
-          const mode = await exclusive(async () => readU16(await getProp(transact, FujiProp.Mode)))
-          set({
+          let mode: number
+          let serial = ''
+          try {
+            ;({ mode, serial } = await exclusive(async () => {
+              const info = await getDeviceInfo(transact).catch(() => null)
+              const m = readU16(await getProp(transact, FujiProp.Mode))
+              return { mode: m, serial: info?.serial.trim() ?? '' }
+            }))
+          } catch (e) {
+            // Without the mode the camera can't be used: don't leave it half open.
+            usb.close()
+            throw new Error(`The camera didn't report its USB mode: ${message(e)}`, { cause: e })
+          }
+          const cameraId = serial !== '' ? `${model}:${serial}` : null
+          const saved =
+            cameraId !== null ? readJson<BackupStore>(BACKUPS_KEY)?.[cameraId] : undefined
+          failed = new Set(saved?.failed ?? [])
+          set((s) => ({
             model,
             mode,
+            cameraId,
+            connection: s.connection + 1,
             state: usb.state,
-            backups: readJson<BackupStore>(BACKUPS_KEY)?.[model || 'camera'] ?? {},
-          })
+            backups: saved?.backups ?? {},
+          }))
           if (mode !== FUJI_MODE_RAW_CONV_BACKUP) {
             set({
               error:
@@ -196,9 +244,9 @@ function createStore(): UseBoundStore<StoreApi<UsbStore>> {
       disconnect: () => {
         note('disconnect')
         generation += 1
-        failed.clear()
+        failed = new Set()
         usb.close()
-        set({ slots: null, mode: null, error: null, backups: {} })
+        set({ slots: null, mode: null, cameraId: null, error: null, backups: {} })
       },
 
       refreshSlots: async () => {
@@ -228,19 +276,20 @@ function createStore(): UseBoundStore<StoreApi<UsbStore>> {
           const result = await exclusive(() =>
             writeSlot(transact, slot, recipe, onProgress, (backup) => {
               backedUp = true
-              // Saved before anything is written, so a failed write can still be undone.
-              if (generation === mine && backup.recipe !== null && !failed.has(slot))
-                saveBackup(slot, backup)
+              // Saved before anything is written, so a failed write can still be
+              // undone. An empty slot has nothing to put back: drop an older backup.
+              if (generation === mine && !failed.has(slot))
+                saveBackup(slot, backup.recipe !== null ? backup : undefined)
             }),
           )
           if (generation === mine) {
-            failed.delete(slot)
+            if (failed.has(slot)) markFailed(slot, false)
             setSlot({ slot, recipe: result.written })
           }
           return result.written
         } catch (e) {
           if (generation === mine) {
-            if (backedUp) failed.add(slot)
+            if (backedUp) markFailed(slot, true)
             unknownAfterFailure(slot)
           }
           throw e
@@ -261,7 +310,11 @@ function createStore(): UseBoundStore<StoreApi<UsbStore>> {
           }
           return result.written
         } catch (e) {
-          if (generation === mine) unknownAfterFailure(slot)
+          // Part of the backup may have landed: keep it, and keep it from being replaced.
+          if (generation === mine) {
+            markFailed(slot, true)
+            unknownAfterFailure(slot)
+          }
           throw e
         }
       },

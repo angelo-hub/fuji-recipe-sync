@@ -30,18 +30,26 @@ export function ToastHost(): React.JSX.Element {
     <SafeAreaView pointerEvents="box-none" style={{ position: 'absolute', inset: 0 }}>
       <View pointerEvents="box-none" className="items-center gap-2 pt-2">
         {toasts.slice(-3).map((t) => (
-          <Pressable
+          // The message and the action are sibling buttons, so VoiceOver can
+          // reach each one (a button nested in a button is folded into it).
+          <View
             key={t.id}
-            onPress={() => dismiss(t.id)}
-            className={`max-w-[92%] flex-row items-center gap-3 rounded-full py-2 pl-4 ${t.action ? 'pr-2' : 'pr-4'} ${toneClasses[t.kind]} active:opacity-80`}
-            accessibilityLabel={t.message}
+            className={`max-w-[92%] flex-row items-center gap-1 rounded-full ${t.action ? 'pr-2' : ''} ${toneClasses[t.kind]}`}
           >
-            <Text
-              className={`shrink text-footnote font-semibold ${textClasses[t.kind]}`}
-              numberOfLines={2}
+            <Pressable
+              onPress={() => dismiss(t.id)}
+              className="shrink py-2 pl-4 pr-2 active:opacity-80"
+              accessibilityRole="button"
+              accessibilityLabel={t.message}
+              accessibilityHint="Dismisses"
             >
-              {t.message}
-            </Text>
+              <Text
+                className={`text-footnote font-semibold ${textClasses[t.kind]}`}
+                numberOfLines={2}
+              >
+                {t.message}
+              </Text>
+            </Pressable>
             {t.action ? (
               <Pressable
                 onPress={() => {
@@ -58,7 +66,7 @@ export function ToastHost(): React.JSX.Element {
                 </Text>
               </Pressable>
             ) : null}
-          </Pressable>
+          </View>
         ))}
       </View>
     </SafeAreaView>

@@ -13,7 +13,7 @@ import { ActivityIndicator, Alert, ScrollView, Text, View } from 'react-native'
 
 import { haptic } from '@/lib/haptics'
 import { useLibrary } from '@/lib/library'
-import { undoSlot, useSlots, writeSlot } from '@/lib/slots'
+import { connectionToken, undoSlot, useSlots, writeSlot } from '@/lib/slots'
 import { useThemeColors } from '@/lib/theme'
 import { showToast } from '@/lib/toast'
 import { Button } from '@/ui/Button'
@@ -71,6 +71,8 @@ export default function SlotScreen(): React.JSX.Element {
 
   const write = async (recipe: Recipe): Promise<void> => {
     const replaced = current
+    // The toast's Undo goes to this connection, not whatever is connected when it's tapped.
+    const token = connectionToken()
     setWriting(recipe.name)
     setStep('')
     try {
@@ -85,7 +87,7 @@ export default function SlotScreen(): React.JSX.Element {
           ? `"${cameraName(recipe.name)}" is on C${slot}`
           : `Written to C${slot}, but the read-back differs`,
         ok ? 'success' : 'error',
-        undoable ? { label: 'Undo', onPress: () => void undo() } : undefined,
+        undoable ? { label: 'Undo', onPress: () => void undo(token) } : undefined,
       )
     } catch (e) {
       haptic('error')
@@ -110,10 +112,10 @@ export default function SlotScreen(): React.JSX.Element {
     )
   }
 
-  const undo = async (): Promise<void> => {
+  const undo = async (token?: string | null): Promise<void> => {
     setWriting('undo')
     try {
-      const back = await undoSlot(slot)
+      const back = await undoSlot(slot, token)
       haptic('success')
       showToast(
         back !== null ? `C${slot} is back to "${cameraName(back.name)}"` : `C${slot} restored`,

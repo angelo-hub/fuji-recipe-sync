@@ -92,6 +92,28 @@ export function writeSlot(
     : useLink.getState().writeSlot(slot, recipe, onProgress)
 }
 
-export function undoSlot(slot: Slot): Promise<Recipe | null> {
+/**
+ * Names the connection slots are read and written through right now, so an
+ * action taken later (Undo in a toast) can check it is still the same one.
+ */
+export function connectionToken(): string | null {
+  switch (active()) {
+    case 'usb':
+      return `usb:${useUsb.getState().connection}`
+    case 'remote':
+      return `remote:${useLink.getState().remote?.id ?? ''}`
+    default:
+      return null
+  }
+}
+
+/** Undoes the last write to a slot; with `token`, only on that same connection. */
+export function undoSlot(slot: Slot, token?: string | null): Promise<Recipe | null> {
+  if (token !== undefined && token !== connectionToken())
+    return Promise.reject(
+      new Error(
+        'The camera that was written is no longer connected, so there is nothing to undo here',
+      ),
+    )
   return active() === 'usb' ? useUsb.getState().undoSlot(slot) : useLink.getState().undoSlot(slot)
 }
