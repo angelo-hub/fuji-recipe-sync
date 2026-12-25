@@ -1,7 +1,8 @@
 # release-please keeps a release PR open from Conventional Commits on main.
 # Merging it bumps the version in package.json, apps/fuji/package.json and
 # apps/fuji/app.json (the version the app shows and sends in hello), updates
-# CHANGELOG.md, tags vX.Y.Z and publishes the GitHub release.
+# CHANGELOG.md, tags vX.Y.Z and publishes the GitHub release; the native
+# Android and iOS builds (native.yml) then run for that release.
 name: Release
 
 on:
@@ -15,8 +16,18 @@ permissions:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - id: release
+        uses: googleapis/release-please-action@v4
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  native:
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/native.yml
