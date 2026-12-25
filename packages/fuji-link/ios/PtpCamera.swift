@@ -23,7 +23,7 @@ final class PtpCamera: NSObject {
 
   enum PtpError: LocalizedError {
     case unauthorized
-    case noCamera
+    case noCamera(String)
     case notReady
     case timeout(String)
     case failed(String)
@@ -31,8 +31,8 @@ final class PtpCamera: NSObject {
     var errorDescription: String? {
       switch self {
       case .unauthorized: return "Access to the camera was declined. Allow it in Settings."
-      case .noCamera:
-        return "No camera found. Connect it with a USB-C cable and set Connection Setting to USB RAW CONV./BACKUP RESTORE."
+      case .noCamera(let seen):
+        return "No camera found. Connect it with a USB-C cable and set Connection Setting to USB RAW CONV./BACKUP RESTORE. (\(seen))"
       case .notReady: return "The camera is not connected."
       case .timeout(let what): return "The camera did not answer (\(what))."
       case .failed(let why): return why
@@ -59,6 +59,8 @@ final class PtpCamera: NSObject {
   /// (a late authorization answer, a session that opens after the timeout) are dropped.
   private var attempt = 0
   private var transactionId: UInt32 = 1
+  /// What the browser reported during the current attempt, for the noCamera error.
+  private var seen: [String] = []
 
   // MARK: - Public API (any thread)
 
@@ -72,12 +74,14 @@ final class PtpCamera: NSObject {
       self.attempt += 1
       let mine = self.attempt
       self.pendingOpen = done
+      self.seen = []
       let timeout = DispatchWorkItem {
         guard self.attempt == mine else { return }
+        let detail = self.diagnosis()
         // Release a session request that never completed, so a retry starts clean.
         self.abandonAttempt()
-        usbLog.error("open timed out: no camera session")
-        self.finishOpen(.failure(PtpError.noCamera))
+        usbLog.error("open timed out: \(detail, privacy: .public)")
+        self.finishOpen(.failure(PtpError.noCamera(detail)))
       }
       self.openTimeout = timeout
       DispatchQueue.main.asyncAfter(deadline: .now() + timeoutMs / 1000, execute: timeout)
@@ -184,6 +188,16 @@ final class PtpCamera: NSObject {
     }
   }
 
+  private func diagnosis() -> String {
+    let devices = (browser.devices ?? []).map { d in
+      "\(d.name ?? "?") [\(d is ICCameraDevice ? "camera" : "other")]"
+    }
+    var parts = ["browsing \(browser.isBrowsing)", "state \(state)"]
+    parts.append("devices: \(devices.isEmpty ? "none" : devices.joined(separator: ", "))")
+    if !seen.isEmpty { parts.append("events: \(seen.joined(separator: "; "))") }
+    return parts.joined(separator: ", ")
+  }
+
   private func attach(_ cam: ICCameraDevice) {
     usbLog.info("attaching \(cam.name ?? "?", privacy: .public); opening session")
     camera = cam
@@ -262,12 +276,15 @@ final class PtpCamera: NSObject {
 
 extension PtpCamera: ICDeviceBrowserDelegate {
   func deviceBrowser(_ browser: ICDeviceBrowser, didAdd device: ICDevice, moreComing: Bool) {
+    seen.append("added \(device.name ?? "?") (\(device is ICCameraDevice ? "camera" : "other"))")
+    usbLog.info("browser added \(device.name ?? "?", privacy: .public)")
     // Only while an open() is waiting for a camera.
     guard pendingOpen != nil, camera == nil, let cam = device as? ICCameraDevice else { return }
     attach(cam)
   }
 
   func deviceBrowser(_ browser: ICDeviceBrowser, didRemove device: ICDevice, moreGoing: Bool) {
+    seen.append("removed \(device.name ?? "?")")
     if device === camera { detach() }
   }
 }
@@ -280,6 +297,7 @@ extension PtpCamera: ICCameraDeviceDelegate {
       return
     }
     if let error {
+      seen.append("session error \(error.localizedDescription)")
       usbLog.error("open session failed: \(error.localizedDescription, privacy: .public)")
       detach()
       finishOpen(.failure(PtpError.failed("Could not open the camera: \(error.localizedDescription)")))
