@@ -1,5 +1,5 @@
 import { applySettings, type AgentProposal } from './agent.ts'
-import { recipeIssues, type CameraProfile, type Family } from './cameras.ts'
+import type { CameraProfile, Family } from './cameras.ts'
 import { LEVELS, isMono, withDefaults, type Film, type Level, type Recipe } from './recipe.ts'
 import { diffRecipes } from './versions.ts'
 
@@ -67,16 +67,17 @@ const step = (level: Level, by: 1 | -1): Level =>
 /** Films whose blues X-Trans V renders like X-Trans IV, per side-by-side tests. */
 const SAME_BLUE: ReadonlySet<Film> = new Set<Film>(['Provia', 'Astia', 'Classic Neg'])
 
-/** True when the recipe needs changing for the camera, or came from another generation. */
+/**
+ * True when adapting would change something: a film or setting the camera
+ * lacks, or a generation step (FX Blue) that applies to this recipe. Not for a
+ * Provia recipe from another generation, or FX Blue already at its limit.
+ */
 export function needsAdapting(
   recipe: Recipe,
   camera: CameraProfile,
   from?: Family | 'older',
 ): boolean {
-  return (
-    recipeIssues(recipe, camera).length > 0 ||
-    (from !== undefined && from !== 'older' && from !== camera.family)
-  )
+  return adaptRecipe(recipe, camera, from).changes.length > 0
 }
 
 /**

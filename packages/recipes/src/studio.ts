@@ -206,6 +206,7 @@ export interface StudioRequest {
   /** The web tool: the model may ask for one lookup, and an unknown film is looked up first. */
   lookup?: Lookup
   onLookup?: (topic: string) => void
+  onLookupDone?: () => void
   cancelled?: () => boolean
 }
 

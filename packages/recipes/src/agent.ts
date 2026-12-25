@@ -432,6 +432,8 @@ export interface AgentRequest {
   lookup?: Lookup
   /** Called as a lookup starts, to show it in the chat. */
   onLookup?: (topic: string) => void
+  /** Called as a lookup settles. */
+  onLookupDone?: () => void
   /** True once the request is no longer wanted. */
   cancelled?: () => boolean
 }
@@ -441,11 +443,14 @@ export function lookupOptions(req: {
   request: string
   lookup?: Lookup
   onLookup?: (topic: string) => void
+  onLookupDone?: () => void
   cancelled?: () => boolean
 }): {
   lookup?: Lookup
   prefetch?: string
   onLookup?: (topic: string) => void
+  onLookupDone?: () => void
+  allowTopic?: (topic: string) => boolean
   cancelled?: () => boolean
 } {
   const cancel = req.cancelled !== undefined ? { cancelled: req.cancelled } : {}
@@ -455,8 +460,35 @@ export function lookupOptions(req: {
     lookup: req.lookup,
     ...(prefetch !== undefined ? { prefetch } : {}),
     ...(req.onLookup !== undefined ? { onLookup: req.onLookup } : {}),
+    ...(req.onLookupDone !== undefined ? { onLookupDone: req.onLookupDone } : {}),
+    allowTopic: (topic: string) => topicAllowed(topic, req.request),
     ...cancel,
   }
+}
+
+/** Words a lookup may add to the user's own: makers and kinds of film. */
+const LOOKUP_WORDS = new Set(
+  (
+    'kodak fuji fujifilm fujicolor fujichrome ilford agfa agfaphoto polaroid lomography cinestill ' +
+    'film films stock emulsion slide negative reversal colour color black white monochrome infrared ' +
+    'cinema motion picture photography photographic photographer process processing print prints ' +
+    'look style aesthetic camera the of and'
+  ).split(' '),
+)
+
+const words = (s: string): string[] => s.toLowerCase().match(/[a-z0-9]+/g) ?? []
+
+/**
+ * Whether a lookup topic is made of the user's words: every word in it is in
+ * the request (or starts one, "aerochrome" for "aerochrome's") or is film
+ * vocabulary. Keeps recipe names, settings and the conversation off the network.
+ */
+export function topicAllowed(topic: string, request: string): boolean {
+  const said = words(request)
+  const asked = words(topic)
+  if (asked.length === 0) return false
+  if (!asked.some((w) => !LOOKUP_WORDS.has(w))) return false // "film" alone says nothing
+  return asked.every((w) => LOOKUP_WORDS.has(w) || said.some((s) => s === w || s.startsWith(w)))
 }
 
 /** The topic of a lookup request ({"lookup": "Kodak Aerochrome"}), if the answer is one. */
@@ -488,6 +520,10 @@ export async function generateWithRetry<T>(
     prefetch?: string
     /** Called as each lookup starts, to show it. */
     onLookup?: (topic: string) => void
+    /** Called as each lookup settles, found or not. */
+    onLookupDone?: () => void
+    /** Whether a topic may be sent; a refused one is not looked up. */
+    allowTopic?: (topic: string) => boolean
     /** Called with each page a lookup read. */
     onSource?: (source: Source) => void
     /** True once the request is no longer wanted (its chat was cleared); checked before each model call. */
@@ -501,10 +537,18 @@ export async function generateWithRetry<T>(
   let lookups = 0
   const look = async (topic: string): Promise<string> => {
     lookups++
+    // The model has seen the recipe and the conversation; only the user's own
+    // words (and film vocabulary) may leave the phone.
+    if (opts.allowTopic !== undefined && !opts.allowTopic(topic))
+      return `Lookup "${topic}" was not made: look up only a film or style the user named, in their words.`
     opts.onLookup?.(topic)
-    const found = await opts.lookup!(topic).catch(() => undefined)
-    if (found !== undefined) opts.onSource?.({ title: found.title, url: found.url })
-    return `Lookup "${topic}": ${found !== undefined ? `${found.title}. ${found.text}` : 'nothing found.'}`
+    try {
+      const found = await opts.lookup!(topic).catch(() => undefined)
+      if (found !== undefined) opts.onSource?.({ title: found.title, url: found.url })
+      return `Lookup "${topic}": ${found !== undefined ? `${found.title}. ${found.text}` : 'nothing found.'}`
+    } finally {
+      opts.onLookupDone?.()
+    }
   }
   // A film the notes don't cover is looked up before the model is asked.
   if (opts.lookup !== undefined && opts.prefetch !== undefined)

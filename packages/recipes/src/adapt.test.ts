@@ -92,3 +92,15 @@ describe('films the knowledge base lacks', () => {
     expect(unknownFilmIn('a bit warmer')).toBeUndefined()
   })
 })
+
+describe('when to offer adapting', () => {
+  it('only when it would change something', () => {
+    const provia: Recipe = { name: 'P', film: 'Provia', fx_blue: 'weak' }
+    expect(needsAdapting(provia, xt4, 'X-Trans V')).toBe(false)
+    const mono: Recipe = { name: 'M', film: 'Acros' }
+    expect(needsAdapting(mono, xt4, 'X-Trans V')).toBe(false)
+    const maxed: Recipe = { name: 'C', film: 'Classic Chrome', fx_blue: 'strong' }
+    expect(needsAdapting(maxed, xt4, 'X-Trans V')).toBe(false)
+    expect(needsAdapting({ ...maxed, fx_blue: 'weak' }, xt4, 'X-Trans V')).toBe(true)
+  })
+})

@@ -165,6 +165,10 @@ export const useAssistant = create<AssistantState>((set, get) => {
     (topic: string): void => {
       if (running?.token === token) set({ activity: `Looking up “${topic}” on Wikipedia` })
     }
+  /** Back to plain typing dots once the lookup settles, while the model answers. */
+  const lookupDone = (token: number) => (): void => {
+    if (running?.token === token) set({ activity: undefined })
+  }
   const start = (chat: string): number => {
     const token = ++tokens
     running = { chat, token }
@@ -232,6 +236,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
                 camera,
                 lookup: wikipediaLookup,
                 onLookup: showLookup(token),
+                onLookupDone: lookupDone(token),
                 cancelled: () => epochOf(recipeId) !== epoch,
               })
             : suggestByRules(recipe, text, camera)
@@ -273,6 +278,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
           taken: useLibrary.getState().items.map((i) => i.recipe.name),
           lookup: wikipediaLookup,
           onLookup: showLookup(token),
+          onLookupDone: lookupDone(token),
           cancelled: () => epochOf(STUDIO) !== epoch,
         }
         const result =

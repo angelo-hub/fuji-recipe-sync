@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { runAgent, type LanguageModel, type LookupResult } from './agent.ts'
+import { runAgent, topicAllowed, type LanguageModel, type LookupResult } from './agent.ts'
 import { cameraByModel } from './cameras.ts'
 import {
   GENERATIONS,
@@ -110,27 +110,31 @@ describe('the assistant with knowledge', () => {
 
   it('looks a topic up once, without using an attempt', async () => {
     const model = fakeModel([
-      '{"lookup": "Kodak Aerochrome"}',
+      '{"lookup": "Wes Anderson"}',
       '{"reply":"False colour infrared: reds for green.","set":{"color":4}}',
     ])
     const asked: string[] = []
     const lookup = async (topic: string): Promise<LookupResult> => {
       asked.push(topic)
-      return { title: 'Aerochrome', url: 'https://en.wikipedia.org/wiki/Aerochrome', text: 'IR.' }
+      return {
+        title: 'Wes Anderson',
+        url: 'https://en.wikipedia.org/wiki/Wes_Anderson',
+        text: 'Pastel.',
+      }
     }
     const p = await runAgent(model, {
       recipe: base,
-      request: 'that false colour infrared look',
+      request: 'a wes anderson look',
       camera: xm5,
       lookup,
       attempts: 1,
     })
-    expect(asked).toEqual(['Kodak Aerochrome'])
+    expect(asked).toEqual(['Wes Anderson'])
     expect(model.system[0]).toContain('"lookup"')
-    expect(model.prompts[1]).toContain('Lookup "Kodak Aerochrome": Aerochrome. IR.')
+    expect(model.prompts[1]).toContain('Lookup "Wes Anderson": Wes Anderson. Pastel.')
     expect(p.recipe.color).toBe(4)
     expect(p.sources).toEqual([
-      { title: 'Aerochrome', url: 'https://en.wikipedia.org/wiki/Aerochrome' },
+      { title: 'Wes Anderson', url: 'https://en.wikipedia.org/wiki/Wes_Anderson' },
     ])
   })
 
@@ -163,7 +167,7 @@ describe('the assistant with knowledge', () => {
     const lookup = async (): Promise<LookupResult> => {
       throw new Error('offline')
     }
-    const p = await runAgent(model, { recipe: base, request: 'x', camera: xm5, lookup })
+    const p = await runAgent(model, { recipe: base, request: 'a or b', camera: xm5, lookup })
     expect(model.prompts[1]).toContain('Lookup "a": nothing found.')
     expect(model.prompts[2]).toContain('No more lookups')
     expect(p.recipe.shadow).toBe(1)
@@ -258,5 +262,43 @@ describe('stocks and your own recipes', () => {
       }),
     ).rejects.toThrow('cancelled')
     expect(model.prompts).toEqual([])
+  })
+})
+
+describe('what a lookup may send', () => {
+  it("allows the user's words and film vocabulary only", () => {
+    expect(topicAllowed('Kodak Aerochrome', 'an aerochrome look')).toBe(true)
+    expect(topicAllowed('aerochrome', "aerochrome's colours")).toBe(true)
+    expect(topicAllowed('Summer Beach recipe Classic Chrome', 'aerochrome look')).toBe(false)
+    expect(topicAllowed('film', 'aerochrome look')).toBe(false)
+  })
+
+  it('refuses a topic from the context and tells the model why', async () => {
+    const model = fakeModel([
+      '{"lookup": "Grandma birthday Velvia"}',
+      '{"reply":"ok","set":{"color":1}}',
+    ])
+    const sent: string[] = []
+    const lookup = async (t: string): Promise<LookupResult | undefined> => {
+      sent.push(t)
+      return undefined
+    }
+    await runAgent(model, { recipe: base, request: 'more saturated', camera: xm5, lookup })
+    expect(sent).toEqual([])
+    expect(model.prompts[1]).toContain('was not made')
+  })
+
+  it('reports when a lookup settles', async () => {
+    const events: string[] = []
+    const model = fakeModel(['{"reply":"ok","set":{"color":1}}'])
+    await runAgent(model, {
+      recipe: base,
+      request: 'like natura 1600',
+      camera: xm5,
+      lookup: async () => undefined,
+      onLookup: (t) => events.push(`start ${t}`),
+      onLookupDone: () => events.push('done'),
+    })
+    expect(events).toEqual(['start natura 1600', 'done'])
   })
 })

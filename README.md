@@ -101,7 +101,7 @@ behave the same:
 - **Lookup** (`apps/fuji/lib/lookup.ts`) reads a short Wikipedia summary. It
   runs when the request names a film the knowledge base lacks ("Natura 1600",
   "Aerochrome"), or when the model answers `{"lookup": "<topic>"}`; at most
-  once per request. Only the search term leaves the phone; the chat shows the
+  once per request. Only the search term leaves the phone, and a term the model picks must be made of the user's own words plus film vocabulary (`topicAllowed`), so recipe names and the conversation never do; the chat shows the
   lookup while it runs and links the page under the reply.
 
 ## Prerequisites
