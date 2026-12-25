@@ -5,7 +5,7 @@ nav_order: 7
 
 # Fuji Link protocol (app ⇄ ESP32 remote)
 
-The ESP32 remote (`fujifilm-recipe-editor` firmware) advertises a Bluetooth LE
+The ESP32 remote (`firmware/`) advertises a Bluetooth LE
 service. The app connects as a central and the two exchange **newline-terminated
 JSON messages**, one object per line, UTF-8.
 
@@ -115,9 +115,9 @@ sent, so they survive a push and a pull.
 
 ## Firmware update (0.3.0+)
 
-The app downloads `firmware.json` and the image named in it from the
-[firmware's latest GitHub release](https://github.com/angelo-hub/fujifilm-recipe-editor/releases/latest),
-then sends `ota.begin`, one `ota.data` per `chunk` bytes in order, waiting for each
+The app reads `firmware.json` from the docs site (`/firmware/firmware.json`, a copy
+of the [newest firmware release](https://github.com/angelo-hub/fuji-recipes/releases?q=firmware-v)'s),
+downloads the image named in it from that `firmware-vX.Y.Z` release, then sends `ota.begin`, one `ota.data` per `chunk` bytes in order, waiting for each
 reply, and `ota.end`. The image goes into the inactive app slot; the remote refuses
 images whose project name is not `fuji-recipe-remote`, and checks the SHA-256 at
 `ota.end`. The new firmware boots on trial and rolls back if it fails to start.

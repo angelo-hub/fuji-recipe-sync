@@ -11,6 +11,12 @@
     "pnpm-lock.yaml",
     "**/fixtures/**",
     "CHANGELOG.md",
-    ".release-please-manifest.json"
+    ".release-please-manifest.json",
+    "**/dist/**",
+    "**/.astro/**",
+    "**/drizzle/meta/**",
+    "firmware/**",
+    "hardware/**",
+    "docs/**"
   ]
 }

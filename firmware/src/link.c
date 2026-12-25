@@ -1,4 +1,4 @@
-// The phone app's protocol (fuji-recipe-sync/docs/PROTOCOL.md) over ble.c:
+// The phone app's protocol (docs/protocol.md) over ble.c:
 // one JSON request per line, one reply with the same id, progress events for
 // slot writes and unsolicited camera events. Runs in its own task so a camera
 // write (a few seconds) never blocks the Bluetooth stack. Firmware updates

@@ -5,7 +5,7 @@ nav_order: 5
 
 # Companion app
 
-[Fuji Recipe Sync](https://github.com/angelo-hub/fuji-recipe-sync) is a React Native
+[Fuji Recipe Sync](https://github.com/angelo-hub/fuji-recipes/tree/main/apps/fuji) is a React Native
 app for iOS and Android. It connects to the remote over Bluetooth LE and:
 
 - edits your recipe library and syncs it to the remote,

@@ -8,7 +8,7 @@ nav_order: 9
 _Effective December 25, 2026_
 
 This policy covers **Fuji Film Recipes**, the companion app for the recipe remote
-(source: [fuji-recipe-sync](https://github.com/angelo-hub/fuji-recipe-sync)), on iOS and
+(source: [apps/fuji](https://github.com/angelo-hub/fuji-recipes/tree/main/apps/fuji)), on iOS and
 Android, and the remote's firmware.
 
 **In short: the app collects no personal data.** It has no accounts, analytics,
@@ -47,7 +47,7 @@ advertising identifier, and none sends your recipes, photos or conversations:
 |---|---|---|
 | [FujiXWeekly](https://fujixweekly.com) (through WordPress.com's public API) | When you browse community recipes | Your search text, the filter you picked and the page number |
 | The website of a recipe you import by link | When you import a recipe from its URL | A request for that page, to read its settings and example photos |
-| [GitHub](https://github.com/angelo-hub/fujifilm-recipe-editor/releases) | When the app checks for or downloads remote firmware | A request for the latest release |
+| [GitHub](https://github.com/angelo-hub/fuji-recipes/releases) (this site and the releases) | When the app checks for or downloads remote firmware | A request for the newest firmware's `firmware.json`, then for the image |
 | [Wikipedia](https://en.wikipedia.org) | Only if you turn on the assistant's web lookup in Settings | The topic the assistant looks up (a film stock, a photographer), never your recipes or the conversation |
 
 Like any web request, these reach the service with your IP address and the app's name and
@@ -73,12 +73,12 @@ The app collects no personal data from anyone, including children under 13.
 ## Changes
 
 Any change to this policy is published on this page with a new effective date. Its
-history is in the [repository](https://github.com/angelo-hub/fujifilm-recipe-editor/commits/main/docs/privacy.md).
+history is in the [repository](https://github.com/angelo-hub/fuji-recipes/commits/main/docs/privacy.md).
 
 ## Contact
 
 Questions about privacy: open an issue at
-[github.com/angelo-hub/fujifilm-recipe-editor/issues](https://github.com/angelo-hub/fujifilm-recipe-editor/issues).
+[github.com/angelo-hub/fuji-recipes/issues](https://github.com/angelo-hub/fuji-recipes/issues).
 
 Fuji Film Recipes is an independent project, not affiliated with or endorsed by FUJIFILM
 Corporation.

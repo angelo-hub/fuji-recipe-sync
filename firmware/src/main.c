@@ -1,7 +1,7 @@
 // Fujifilm recipe remote: pick a film recipe on a small OLED and write it into
-// the camera's C1-C3 custom slots over USB. The phone app (fuji-recipe-sync)
+// the camera's C1-C3 custom slots over USB. The phone app (apps/fuji)
 // connects over Bluetooth LE to sync the recipe list and write slots too.
-// Wiring: see WIRING.md.
+// Wiring: see docs/hardware.md.
 #include "buttons.h"
 #include "esp_log.h"
 #include "fuji.h"

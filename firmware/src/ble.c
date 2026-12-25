@@ -1,5 +1,5 @@
 // Bluetooth LE peripheral for the phone app: the Fuji Link service
-// (fuji-recipe-sync/docs/PROTOCOL.md). Newline-delimited JSON in both
+// (docs/protocol.md). Newline-delimited JSON in both
 // directions: the phone writes chunks to RX, we notify chunks on TX.
 #include "ble.h"
 

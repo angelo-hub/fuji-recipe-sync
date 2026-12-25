@@ -24,7 +24,7 @@ If the board isn't found, hold **BOOT**, tap **RST**, release **BOOT**, and try 
 
 Download `bootloader.bin`, `partitions.bin`, `ota_data_initial.bin` and
 `fuji-remote-ota.bin` from the
-[latest release](https://github.com/angelo-hub/fujifilm-recipe-editor/releases/latest), then:
+[latest firmware release](https://github.com/angelo-hub/fuji-recipes/releases?q=firmware-v), then:
 
 ```sh
 pip install esptool
@@ -38,10 +38,11 @@ The firmware is ESP-IDF, built with [PlatformIO](https://platformio.org):
 
 ```sh
 pip install platformio
+cd firmware
 pio run -t upload -t monitor
 ```
 
-`data/recipes.json` is the starter recipe list built into the firmware. The phone
+`firmware/data/recipes.json` is the starter recipe list built into the firmware. The phone
 app replaces it on the device, and the device keeps what the app sent.
 
 ## Upgrading from 0.2.0

@@ -34,6 +34,6 @@ the phone and the camera.
 3. [Use it](usage.md) with your camera.
 
 The firmware is open source under the MIT license:
-[angelo-hub/fujifilm-recipe-editor](https://github.com/angelo-hub/fujifilm-recipe-editor).
+[angelo-hub/fuji-recipes](https://github.com/angelo-hub/fuji-recipes).
 Fujifilm, X-M5 and the film simulation names are trademarks of FUJIFILM Corporation;
 this project is not affiliated with it.
