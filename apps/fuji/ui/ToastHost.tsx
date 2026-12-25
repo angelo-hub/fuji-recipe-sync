@@ -5,7 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { useToastStore } from '@/lib/toast'
 
 // Top-level toast overlay. Reads from the shared store and stacks up to three
-// active toasts; older ones sit visually behind newer ones. Pressing dismisses.
+// active toasts; older ones sit visually behind newer ones. Pressing dismisses;
+// a toast with an action (Undo) shows it as a button.
 // Kept as pointerEvents="box-none" so touches on the underlying view (nav bar
 // segmented control, cards) still register — only the toast chips are hit.
 
@@ -32,15 +33,31 @@ export function ToastHost(): React.JSX.Element {
           <Pressable
             key={t.id}
             onPress={() => dismiss(t.id)}
-            className={`max-w-[92%] rounded-full px-4 py-2 ${toneClasses[t.kind]} active:opacity-80`}
+            className={`max-w-[92%] flex-row items-center gap-3 rounded-full py-2 pl-4 ${t.action ? 'pr-2' : 'pr-4'} ${toneClasses[t.kind]} active:opacity-80`}
             accessibilityLabel={t.message}
           >
             <Text
-              className={`text-footnote font-semibold ${textClasses[t.kind]}`}
+              className={`shrink text-footnote font-semibold ${textClasses[t.kind]}`}
               numberOfLines={2}
             >
               {t.message}
             </Text>
+            {t.action ? (
+              <Pressable
+                onPress={() => {
+                  dismiss(t.id)
+                  t.action!.onPress()
+                }}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={t.action.label}
+                className="rounded-full bg-white/20 px-3 py-1 active:opacity-70"
+              >
+                <Text className={`text-footnote font-bold ${textClasses[t.kind]}`}>
+                  {t.action.label}
+                </Text>
+              </Pressable>
+            ) : null}
           </Pressable>
         ))}
       </View>

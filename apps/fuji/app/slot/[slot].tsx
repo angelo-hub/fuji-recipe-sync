@@ -70,17 +70,22 @@ export default function SlotScreen(): React.JSX.Element {
   }
 
   const write = async (recipe: Recipe): Promise<void> => {
+    const replaced = current
     setWriting(recipe.name)
     setStep('')
     try {
       const back = await writeSlot(slot, recipe, (s) => setStep(s))
       const ok = back !== null && sameSettings(back, recipe)
       haptic(ok ? 'success' : 'warn')
+      // Offer Undo right away when there is something to put back: the remote
+      // always keeps a backup; over USB-C an empty slot has none.
+      const undoable = !viaUsb || replaced !== null
       showToast(
         ok
           ? `"${cameraName(recipe.name)}" is on C${slot}`
           : `Written to C${slot}, but the read-back differs`,
         ok ? 'success' : 'error',
+        undoable ? { label: 'Undo', onPress: () => void undo() } : undefined,
       )
     } catch (e) {
       haptic('error')
