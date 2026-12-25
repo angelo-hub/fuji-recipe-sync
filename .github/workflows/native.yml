@@ -61,10 +61,12 @@ permissions:
 env:
   # app.config.ts reads these: the store build number (versionCode /
   # CFBundleVersion) climbs with every run. The version comes from app.json.
-  # Called from release-please.yml this is the Release workflow's run number,
-  # which only climbs. A manual run has its own, lower numbers: pass
-  # build_number to upload one TestFlight would otherwise refuse as a repeat.
-  APP_BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+  # The run number followed by the attempt (run 42, attempt 1 -> 421), so a
+  # re-run of a failed release job gets a new number instead of one App Store
+  # Connect refuses as a repeat. Called from release-please.yml these are the
+  # Release workflow's, which only climb. A manual run has its own, lower run
+  # numbers: pass build_number to upload one TestFlight would otherwise refuse.
+  APP_BUILD_NUMBER: ${{ inputs.build_number || format('{0}{1}', github.run_number, github.run_attempt) }}
   SAVE_CACHE: ${{ github.ref == 'refs/heads/main' }}
   EXPO_NO_TELEMETRY: 1
   CI: true
@@ -271,6 +273,23 @@ jobs:
           name: xcodebuild-log
           path: ${{ runner.temp }}/xcodebuild.log
 
+      - name: Zip the archive
+        id: out
+        run: |
+          version=$(node -p "require('./app.json').expo.version")
+          name="fuji-recipes-${version}-${APP_BUILD_NUMBER}"
+          mkdir -p "$RUNNER_TEMP/out"
+          # ditto keeps the bundle's symlinks and metadata intact.
+          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/FujiRecipes.xcarchive" "$RUNNER_TEMP/out/$name.xcarchive.zip"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.out.outputs.name }}-ios
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
       # Exporting with destination "upload" signs for App Store distribution and
       # sends the build to App Store Connect in one step; it then appears in
       # TestFlight once Apple has processed it (usually 5-15 minutes).
@@ -308,20 +327,3 @@ jobs:
       - name: Remove the API key
         if: always() && env.TESTFLIGHT == 'true'
         run: rm -f "$RUNNER_TEMP/asc.p8"
-
-      - name: Zip the archive
-        id: out
-        run: |
-          version=$(node -p "require('./app.json').expo.version")
-          name="fuji-recipes-${version}-${APP_BUILD_NUMBER}"
-          mkdir -p "$RUNNER_TEMP/out"
-          # ditto keeps the bundle's symlinks and metadata intact.
-          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/FujiRecipes.xcarchive" "$RUNNER_TEMP/out/$name.xcarchive.zip"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.out.outputs.name }}-ios
-          path: ${{ runner.temp }}/out/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
