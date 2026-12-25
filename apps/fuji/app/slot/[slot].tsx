@@ -13,7 +13,7 @@ import { ActivityIndicator, Alert, ScrollView, Text, View } from 'react-native'
 
 import { haptic } from '@/lib/haptics'
 import { useLibrary } from '@/lib/library'
-import { useLink } from '@/lib/link'
+import { connectionToken, undoSlot, useSlots, writeSlot } from '@/lib/slots'
 import { useThemeColors } from '@/lib/theme'
 import { showToast } from '@/lib/toast'
 import { Button } from '@/ui/Button'
@@ -38,8 +38,10 @@ export default function SlotScreen(): React.JSX.Element {
   const params = useLocalSearchParams<{ slot: string }>()
   const slot = Number(params.slot) as Slot
   const { tint } = useThemeColors()
-  const content = useLink((s) => s.slots?.find((c) => c.slot === slot))
-  const ready = useLink((s) => s.linkState === 'connected' && s.camera?.state === 'ready')
+  const view = useSlots()
+  const content = view.slots?.find((c) => c.slot === slot)
+  const ready = view.ready
+  const viaUsb = view.source === 'usb'
   const items = useLibrary((s) => s.items)
   const [writing, setWriting] = useState<string | null>(null)
   const [step, setStep] = useState('')
@@ -68,17 +70,24 @@ export default function SlotScreen(): React.JSX.Element {
   }
 
   const write = async (recipe: Recipe): Promise<void> => {
+    const replaced = current
+    // The toast's Undo goes to this connection, not whatever is connected when it's tapped.
+    const token = connectionToken()
     setWriting(recipe.name)
     setStep('')
     try {
-      const back = await useLink.getState().writeSlot(slot, recipe, (s) => setStep(s))
+      const back = await writeSlot(slot, recipe, (s) => setStep(s))
       const ok = back !== null && sameSettings(back, recipe)
       haptic(ok ? 'success' : 'warn')
+      // Offer Undo right away when there is something to put back: the remote
+      // always keeps a backup; over USB-C an empty slot has none.
+      const undoable = !viaUsb || replaced !== null
       showToast(
         ok
           ? `"${cameraName(recipe.name)}" is on C${slot}`
           : `Written to C${slot}, but the read-back differs`,
         ok ? 'success' : 'error',
+        undoable ? { label: 'Undo', onPress: () => void undo(token) } : undefined,
       )
     } catch (e) {
       haptic('error')
@@ -91,7 +100,11 @@ export default function SlotScreen(): React.JSX.Element {
   const confirm = (recipe: Recipe): void => {
     Alert.alert(
       `Write "${cameraName(recipe.name)}" to C${slot}?`,
-      `This replaces ${current !== null ? `"${cameraName(current.name)}"` : 'the slot'} on the camera. You can undo it afterwards.`,
+      current !== null
+        ? `This replaces "${cameraName(current.name)}" on the camera. You can undo it afterwards.`
+        : viaUsb
+          ? 'The slot is empty.'
+          : 'This replaces the slot on the camera. You can undo it afterwards.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Write', onPress: () => void write(recipe) },
@@ -99,10 +112,10 @@ export default function SlotScreen(): React.JSX.Element {
     )
   }
 
-  const undo = async (): Promise<void> => {
+  const undo = async (token?: string | null): Promise<void> => {
     setWriting('undo')
     try {
-      const back = await useLink.getState().undoSlot(slot)
+      const back = await undoSlot(slot, token)
       haptic('success')
       showToast(
         back !== null ? `C${slot} is back to "${cameraName(back.name)}"` : `C${slot} restored`,
@@ -132,7 +145,12 @@ export default function SlotScreen(): React.JSX.Element {
                   {writing === 'undo' ? `Restoring C${slot}…` : `Writing "${cameraName(writing)}"…`}
                 </Text>
                 <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
-                  {STEP_LABELS[step] ?? (step !== '' ? `Writing ${step}` : 'Sending to the remote')}
+                  {STEP_LABELS[step] ??
+                    (step !== ''
+                      ? `Writing ${step}`
+                      : viaUsb
+                        ? 'Starting'
+                        : 'Sending to the remote')}
                 </Text>
               </View>
             </View>
@@ -174,14 +192,20 @@ export default function SlotScreen(): React.JSX.Element {
               {content?.error ??
                 (ready
                   ? 'This slot is empty.'
-                  : 'Connect the remote and the camera to read this slot.')}
+                  : 'Connect the camera with a USB-C cable, or through the remote, to read this slot.')}
             </Text>
           )}
         </Card>
 
         <Card
           title="Write a recipe"
-          subtitle={ready ? undefined : 'Needs the remote and the camera connected'}
+          subtitle={
+            ready
+              ? viaUsb
+                ? 'Over USB-C, straight to the camera'
+                : 'Through the remote'
+              : 'Needs the camera connected, over USB-C or through the remote'
+          }
           padded={false}
         >
           {items.map((item, i) => {
@@ -205,7 +229,7 @@ export default function SlotScreen(): React.JSX.Element {
           title={`Undo the last write to C${slot}`}
           variant="secondary"
           fullWidth
-          disabled={!ready || writing !== null}
+          disabled={!ready || writing !== null || !view.canUndo(slot)}
           onPress={() => void undo()}
         />
       </ScrollView>

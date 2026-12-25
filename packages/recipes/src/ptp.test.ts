@@ -6,6 +6,7 @@ import {
   decodeSlot,
   encodeRecipe,
   FujiProp,
+  parseDeviceInfo,
   PTP_OK,
   type PtpReply,
   type PtpTransact,
@@ -422,5 +423,39 @@ describe('undo and selection', () => {
       /put the camera back on C2/,
     )
     expect(cam.values[1]![FujiProp.FilmSimulation]).toBe(2)
+  })
+})
+
+describe('parseDeviceInfo', () => {
+  it('reads the model and serial past the supported-code arrays', () => {
+    const out: number[] = []
+    const u16 = (v: number): void => void out.push(v & 0xff, v >> 8)
+    const u32 = (v: number): void =>
+      void out.push(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, v >>> 24)
+    const str = (s: string): void => {
+      if (s === '') return void out.push(0)
+      out.push(s.length + 1)
+      for (const ch of s) u16(ch.charCodeAt(0))
+      u16(0)
+    }
+    u16(100)
+    u32(0xe)
+    u16(100)
+    str('fujifilm.co.jp: 1.0;')
+    u16(0)
+    for (const n of [3, 2, 4, 0, 1]) {
+      u32(n)
+      for (let i = 0; i < n; i++) u16(0x1000 + i)
+    }
+    str('FUJIFILM')
+    str('X-M5')
+    str('1.10')
+    str('5CB12345')
+    expect(parseDeviceInfo(new Uint8Array(out).buffer)).toEqual({
+      manufacturer: 'FUJIFILM',
+      model: 'X-M5',
+      version: '1.10',
+      serial: '5CB12345',
+    })
   })
 })

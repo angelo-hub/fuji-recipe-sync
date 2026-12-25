@@ -113,6 +113,43 @@ export async function getProp(
   return r.data
 }
 
+/** What GetDeviceInfo says about the camera: enough to tell one body from another. */
+export interface DeviceInfo {
+  manufacturer: string
+  model: string
+  version: string
+  serial: string
+}
+
+/** Decodes the PTP DeviceInfo dataset (ISO 15740 5.5.1) up to the serial number. */
+export function parseDeviceInfo(data: ArrayBuffer): DeviceInfo {
+  const view = new DataView(data)
+  let o = 2 + 4 + 2 // StandardVersion, VendorExtensionID, VendorExtensionVersion
+  const str = (): string => {
+    const { value, size } = readPtpString(data, o)
+    o += size
+    return value
+  }
+  const skipArray = (): void => {
+    if (o + 4 > data.byteLength) throw new RangeError('DeviceInfo is truncated')
+    o += 4 + 2 * view.getUint32(o, true)
+  }
+  str() // VendorExtensionDesc
+  o += 2 // FunctionalMode
+  for (let i = 0; i < 5; i++) skipArray() // operations, events, properties, capture and image formats
+  const manufacturer = str()
+  const model = str()
+  const version = str()
+  const serial = str()
+  return { manufacturer, model, version, serial }
+}
+
+export async function getDeviceInfo(transact: PtpTransact, timeoutMs = 5000): Promise<DeviceInfo> {
+  const r = await transact(PtpOp.GetDeviceInfo, [], undefined, timeoutMs)
+  if (r.code !== PTP_OK) throw new PtpError(`GetDeviceInfo was refused (${hex16(r.code)})`, r.code)
+  return parseDeviceInfo(r.data)
+}
+
 /** One property read in the probe: its value, or why it failed. */
 export type ProbeValue<T> = { ok: true; value: T } | { ok: false; error: string }
 

@@ -28,7 +28,7 @@ export default function CameraPicker(): React.JSX.Element {
     >
       {detected ? (
         <Text className="px-1 text-footnote text-neutral-500 dark:text-neutral-400">
-          Set from the camera on your remote.
+          Set from the connected camera.
         </Text>
       ) : null}
       {FAMILIES.map((family, f) => {
