@@ -1,5 +1,5 @@
 import {
-  ADAPT_REQUEST,
+  isAdaptRequest,
   STARTER_RECIPES,
   adaptRecipe,
   normalize,
@@ -143,14 +143,33 @@ const epochOf = (chat: string): number => epochs.get(chat) ?? 0
  * the token may release `busy`, so a request left behind by New chat can't
  * clear the busy state of the one after it.
  */
-let running: { chat: string; token: number } | undefined
+let running: { chat: string; token: number; abort: AbortController } | undefined
 let tokens = 0
 
 /** True when the recipe changed since the proposal was made; applying it would undo that. */
-export function isStale(message: ChatMessage, current: Recipe): boolean {
+export function isStale(
+  message: ChatMessage,
+  current: Recipe,
+  currentAdaptedFor?: string,
+): boolean {
   return (
     message.base !== undefined &&
-    JSON.stringify(normalize(message.base)) !== JSON.stringify(normalize(current))
+    (JSON.stringify(normalize(message.base)) !== JSON.stringify(normalize(current)) ||
+      // Same settings but a different adaptation mark (a restore): applying would overwrite it.
+      message.baseAdaptedFor !== currentAdaptedFor)
+  )
+}
+
+/**
+ * Whether a prompt the screen was opened with is one of the app's own quick
+ * picks. Only those are sent straight away; anything else (a link from
+ * outside the app) is put in the message box for you to send.
+ */
+export function isQuickPick(prompt: string, camera: CameraProfile): boolean {
+  return (
+    (STARTERS as readonly string[]).includes(prompt) ||
+    (STUDIO_STARTERS as readonly string[]).includes(prompt) ||
+    prompt === adaptPrompt(camera)
   )
 }
 
@@ -173,9 +192,14 @@ export const useAssistant = create<AssistantState>((set, get) => {
   }
   const start = (chat: string): number => {
     const token = ++tokens
-    running = { chat, token }
+    running = { chat, token, abort: new AbortController() }
     set({ busy: true })
     return token
+  }
+  /** The web lookup for one request: aborted, mid-flight, when its chat is cleared. */
+  const lookupFor = (): typeof wikipediaLookup => {
+    const signal = running?.abort.signal
+    return (topic) => wikipediaLookup(topic, signal)
   }
   const finish = (token: number): void => {
     if (running?.token !== token) return
@@ -229,7 +253,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
       append(recipeId, { id: msgId(), role: 'user', text })
       const token = start(recipeId)
       try {
-        const proposal = ADAPT_REQUEST.test(text)
+        const proposal = isAdaptRequest(text)
           ? adaptRecipe(recipe, camera, fromOf(recipeId, camera))
           : get().status === 'available'
             ? await runAgent(model, {
@@ -237,7 +261,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
                 request: text,
                 history,
                 camera,
-                lookup: wikipediaLookup,
+                lookup: lookupFor(),
                 onLookup: showLookup(token),
                 onLookupDone: lookupDone(token),
                 cancelled: () => epochOf(recipeId) !== epoch,
@@ -282,7 +306,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
           history,
           camera,
           taken: useLibrary.getState().items.map((i) => i.recipe.name),
-          lookup: wikipediaLookup,
+          lookup: lookupFor(),
           onLookup: showLookup(token),
           onLookupDone: lookupDone(token),
           cancelled: () => epochOf(STUDIO) !== epoch,
@@ -324,6 +348,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
       // anyway. The chat is free at once: the old request no longer owns `busy`.
       if (running?.chat === recipeId) {
         native()?.cancel()
+        running.abort.abort()
         running = undefined
         set({ busy: false, activity: undefined })
       }

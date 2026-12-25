@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } fro
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import {
+  isQuickPick,
   NO_MESSAGES,
   STUDIO,
   STUDIO_STARTERS,
@@ -34,7 +35,8 @@ import {
 // starter recipes, starts from the closest one and changes what differs, and
 // shows the whole recipe before anything is saved. Follow-ups refine the
 // current draft; Add to library saves it (with where it came from).
-// Opened with a `prompt`, it sends that straight away.
+// Opened with a `prompt` from one of the app's quick picks, it sends that straight
+// away; any other prompt (a link from outside) waits in the message box.
 
 const FOLLOW_UPS = ['Warmer', 'More contrast', 'Softer', 'Give it another name']
 
@@ -62,7 +64,8 @@ export default function StudioScreen(): React.JSX.Element {
   useEffect(() => {
     if (sentPrompt.current || prompt === undefined || status === 'checking') return
     sentPrompt.current = true
-    void useAssistant.getState().askStudio(prompt, camera)
+    if (isQuickPick(prompt, camera)) void useAssistant.getState().askStudio(prompt, camera)
+    else setInput(prompt)
   }, [prompt, status, camera])
 
   const send = (text: string): void => {

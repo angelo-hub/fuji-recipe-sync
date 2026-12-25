@@ -22,7 +22,12 @@ export function isWikipediaUrl(url: string): boolean {
   return /^https:\/\/([a-z-]+\.)?(m\.)?wikipedia\.org\/[^\s]*$/i.test(url)
 }
 
-export async function wikipediaLookup(topic: string): Promise<LookupResult | undefined> {
+export async function wikipediaLookup(
+  topic: string,
+  /** Aborts the request, e.g. when its chat is cleared. */
+  signal?: AbortSignal,
+): Promise<LookupResult | undefined> {
+  if (signal?.aborted === true) return undefined
   // Encoded by hand: React Native's URLSearchParams has been incomplete on some versions.
   const params = Object.entries({
     action: 'query',
@@ -42,6 +47,8 @@ export async function wikipediaLookup(topic: string): Promise<LookupResult | und
     .join('&')
   const abort = new AbortController()
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS)
+  const stop = (): void => abort.abort()
+  signal?.addEventListener('abort', stop)
   try {
     const res = await fetch(`${ENDPOINT}?${params}`, {
       signal: abort.signal,
@@ -64,5 +71,6 @@ export async function wikipediaLookup(topic: string): Promise<LookupResult | und
     return undefined
   } finally {
     clearTimeout(timer)
+    signal?.removeEventListener('abort', stop)
   }
 }

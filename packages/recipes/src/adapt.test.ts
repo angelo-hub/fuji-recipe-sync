@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ADAPT_REQUEST, adaptRecipe, needsAdapting } from './adapt.ts'
+import { adaptRecipe, isAdaptRequest, needsAdapting } from './adapt.ts'
 import { cameraByModel, sourceFamily } from './cameras.ts'
 import { cameraFromTitle } from './sources.ts'
 import { unknownFilmIn } from './knowledge.ts'
@@ -73,9 +73,16 @@ describe('adapting a recipe to the camera', () => {
       'Convert it.',
       'please port this recipe',
     ])
-      expect(ADAPT_REQUEST.test(t)).toBe(true)
+      expect(isAdaptRequest(t)).toBe(true)
     for (const t of ['a bit warmer', 'convert it to black and white', 'adapt the tones'])
-      expect(ADAPT_REQUEST.test(t)).toBe(false)
+      expect(isAdaptRequest(t)).toBe(false)
+  })
+
+  it('stays fast on padded input', () => {
+    const start = Date.now()
+    expect(isAdaptRequest(`adapt it for ${' '.repeat(64000)}z`)).toBe(false)
+    expect(isAdaptRequest(`adapt it for${'  \n'.repeat(20)}my camera`)).toBe(true)
+    expect(Date.now() - start).toBeLessThan(50)
   })
 })
 

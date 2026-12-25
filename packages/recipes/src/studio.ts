@@ -224,7 +224,16 @@ export function studioContext(req: StudioRequest): { refs: Reference[]; notes: s
     .slice(0, 2)
     .map((s) => ({ recipe: stockSketch(s, req.camera) }))
     .filter((r) => !sent.has(key(r.recipe.name)))
-  const refs = [...stockRefs, ...picked].slice(0, STUDIO_REFERENCES)
+  // A recipe standing in for a named stock keeps its place ahead of the rest,
+  // so trimming to the limit can't drop both it and the sketch it replaced.
+  const named = new Set(
+    stocksIn(req.request)
+      .slice(0, 2)
+      .map((s) => key(stockSketch(s, req.camera).name)),
+  )
+  const standIns = picked.filter((r) => named.has(key(r.recipe.name)))
+  const rest = picked.filter((r) => !named.has(key(r.recipe.name)))
+  const refs = [...stockRefs, ...standIns, ...rest].slice(0, STUDIO_REFERENCES)
   const { lines } = knowledgeFor(req.request, req.camera, {
     ...(req.draft !== undefined ? { film: req.draft.film } : {}),
     sketches: false,

@@ -540,6 +540,7 @@ export async function generateWithRetry<T>(
   let lookups = 0
   const look = async (topic: string): Promise<string> => {
     lookups++
+    if (opts.cancelled?.() === true) throw new CancelledError()
     // The model has seen the recipe and the conversation; only the user's own
     // words (and film vocabulary) may leave the phone.
     if (opts.allowTopic !== undefined && !opts.allowTopic(topic))

@@ -329,3 +329,22 @@ describe('stocks against recipes the camera cannot use', () => {
     expect(p.basedOnId).toBeUndefined()
   })
 })
+
+describe('the studio reference limit', () => {
+  it('keeps a stand-in for a named stock inside the limit', () => {
+    const portras = Array.from({ length: 9 }, (_, i) => ({
+      id: `p${i}`,
+      recipe: { name: `Portra ${i}`, film: 'Classic Chrome' } as Recipe,
+    }))
+    const trix = { id: 't', recipe: { name: 'Tri-X 400', film: 'Acros' } as Recipe }
+    const refs = studioContext({
+      request: 'portra 400 and tri-x',
+      references: [...portras, trix],
+      camera: xm5,
+      taken: [],
+    }).refs
+    expect(refs).toHaveLength(10)
+    expect(refs.map((r) => r.recipe.name)).toContain('Tri-X 400')
+    expect(refs[0]?.recipe.name).toBe('Portra 400')
+  })
+})

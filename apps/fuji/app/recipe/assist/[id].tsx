@@ -9,6 +9,7 @@ import {
   STARTERS,
   adaptPrompt,
   assistantMode,
+  isQuickPick,
   isStale,
   useAssistant,
   type ChatMessage,
@@ -35,7 +36,8 @@ import { FilmSwatch } from '@/ui/FilmSwatch'
 // settings shows the change; Apply saves it as a new version of this recipe,
 // Save as fork saves it as a new recipe and leaves this one alone. The model
 // runs on the phone (Apple Intelligence or Gemini Nano); without one, basic
-// rules answer. Opened with a `prompt`, it sends that straight away.
+// rules answer. Opened with a quick-pick `prompt`, it sends that straight away;
+// any other prompt (a link from outside) waits in the message box.
 
 /** Offered after an applied change, when a model can follow the conversation. */
 const FOLLOW_UPS = ['A little more', 'Tone it down', 'Cooler instead']
@@ -90,7 +92,9 @@ export default function AssistantScreen(): React.JSX.Element {
     if (sentPrompt.current || prompt === undefined || item === undefined || status === 'checking')
       return
     sentPrompt.current = true
-    void useAssistant.getState().ask(item.id, item.recipe, prompt, camera)
+    if (isQuickPick(prompt, camera))
+      void useAssistant.getState().ask(item.id, item.recipe, prompt, camera)
+    else setInput(prompt)
   }, [prompt, item, status, camera])
 
   if (item === undefined) {
@@ -107,7 +111,7 @@ export default function AssistantScreen(): React.JSX.Element {
     useAssistant.getState().settle(item.id, m.id, outcome)
 
   const apply = (m: ChatMessage): void => {
-    if (m.proposal === undefined || isStale(m, item.recipe)) return
+    if (m.proposal === undefined || isStale(m, item.recipe, item.adaptedFor)) return
     useLibrary.getState().update(item.id, m.proposal.recipe, {
       author: 'assistant',
       note: m.text,
@@ -214,7 +218,7 @@ export default function AssistantScreen(): React.JSX.Element {
                     <ProposalCard
                       proposal={m.proposal}
                       outcome={m.outcome}
-                      stale={isStale(m, item.recipe)}
+                      stale={isStale(m, item.recipe, item.adaptedFor)}
                       onApply={() => apply(m)}
                       onFork={() => fork(m)}
                       onDismiss={() => settle(m, 'dismissed')}

@@ -176,7 +176,7 @@ const CAMERA_WORDS = String.raw`(camera|body|sensor|generation|x-?trans|x-?[a-z]
  * conversions ("convert it to black and white") are not: they go to the model
  * or the basic rules.
  */
-export const ADAPT_REQUEST = new RegExp(
+const ADAPT_REQUEST = new RegExp(
   String.raw`\b(adapt|conform|convert|port|translate)\b.*\b(for|to|on)\s+(my|the|this|an?)?\s*${CAMERA_WORDS}` +
     String.raw`|\b(work|fit)s?\s+(on|with|for)\s+(my|the|this|an?)?\s*${CAMERA_WORDS}` +
     String.raw`|\bcompatib` +
@@ -184,3 +184,15 @@ export const ADAPT_REQUEST = new RegExp(
     String.raw`|^\s*(please\s+)?(adapt|convert|port)\s+(it|this)(\s+recipe)?(\s+please)?\s*[.!?]*\s*$`,
   'i',
 )
+
+/** Requests longer than this aren't checked; an adapt request is a short sentence. */
+const ADAPT_REQUEST_MAX = 200
+
+/**
+ * Whether a request asks to adapt the recipe to a camera. Whitespace is
+ * collapsed and the length bounded first, so no input makes the match slow.
+ */
+export function isAdaptRequest(request: string): boolean {
+  const text = request.replace(/\s+/g, ' ').trim()
+  return text.length <= ADAPT_REQUEST_MAX && ADAPT_REQUEST.test(text)
+}
