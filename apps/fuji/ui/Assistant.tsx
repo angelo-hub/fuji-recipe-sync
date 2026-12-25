@@ -21,6 +21,7 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import { statusNote, useAssistant, type ChatMessage } from '@/lib/assistant'
+import { isWikipediaUrl } from '@/lib/lookup'
 import { haptic } from '@/lib/haptics'
 import { showToast } from '@/lib/toast'
 import { useThemeColors } from '@/lib/theme'
@@ -116,21 +117,23 @@ function Sources({ sources }: { sources: readonly Source[] }): React.JSX.Element
   const { tint } = useThemeColors()
   return (
     <View className="mt-1.5 gap-1">
-      {sources.map((s) => (
-        <Pressable
-          key={s.url}
-          onPress={() => void Linking.openURL(s.url)}
-          hitSlop={6}
-          accessibilityRole="link"
-          accessibilityLabel={`Open ${s.title} on Wikipedia`}
-          className="flex-row items-center gap-1"
-        >
-          <Icon name="link" size={11} color={tint} />
-          <Text className="text-footnote" style={{ color: tint }} numberOfLines={1}>
-            Wikipedia: {s.title}
-          </Text>
-        </Pressable>
-      ))}
+      {sources
+        .filter((s) => isWikipediaUrl(s.url))
+        .map((s) => (
+          <Pressable
+            key={s.url}
+            onPress={() => void Linking.openURL(s.url)}
+            hitSlop={6}
+            accessibilityRole="link"
+            accessibilityLabel={`Open ${s.title} on Wikipedia`}
+            className="flex-row items-center gap-1"
+          >
+            <Icon name="link" size={11} color={tint} />
+            <Text className="text-footnote" style={{ color: tint }} numberOfLines={1}>
+              Wikipedia: {s.title}
+            </Text>
+          </Pressable>
+        ))}
     </View>
   )
 }

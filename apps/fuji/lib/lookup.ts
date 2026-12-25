@@ -17,6 +17,11 @@ interface Page {
   missing?: boolean
 }
 
+/** True for https://<lang>.wikipedia.org/… and nothing else. */
+export function isWikipediaUrl(url: string): boolean {
+  return /^https:\/\/([a-z-]+\.)?(m\.)?wikipedia\.org\/[^\s]*$/i.test(url)
+}
+
 export async function wikipediaLookup(topic: string): Promise<LookupResult | undefined> {
   // Encoded by hand: React Native's URLSearchParams has been incomplete on some versions.
   const params = Object.entries({
@@ -48,6 +53,8 @@ export async function wikipediaLookup(topic: string): Promise<LookupResult | und
     if (page === undefined || page.missing === true) return undefined
     const text = (page.extract ?? '').replace(/\s+/g, ' ').trim()
     if (page.title === undefined || page.fullurl === undefined || text === '') return undefined
+    // The link is opened on a tap: only ever an https page on Wikipedia.
+    if (!isWikipediaUrl(page.fullurl)) return undefined
     return {
       title: page.title,
       url: page.fullurl,
