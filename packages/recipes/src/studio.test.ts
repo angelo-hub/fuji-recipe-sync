@@ -7,8 +7,10 @@ import { STARTER_RECIPES } from './starters.ts'
 import {
   briefJson,
   pickReferences,
+  asksForNewRecipe,
   readStudioReply,
   runStudio,
+  studioContext,
   studioByRules,
   studioPrompt,
   type Reference,
@@ -119,6 +121,116 @@ describe('readStudioReply', () => {
         taken,
       ),
     ).toThrow(/not one of the reference recipes/)
+  })
+})
+
+describe('refining a draft', () => {
+  // A warm Classic Chrome draft with no grain, as the first answer of a chat.
+  const draft: Recipe = {
+    name: 'Summer Fade',
+    film: 'Classic Chrome',
+    wb_shift: [2, -4],
+    shadow: -1,
+  }
+
+  it('keeps the draft when the model picks a reference for a tweak', () => {
+    // "add film grain" made the model start from a recipe that has grain.
+    const p = readStudioReply(
+      '{"reply":"Added grain.","name":"Grainy Street","base":"Street Acros","set":{"grain":"weak-small"}}',
+      refs,
+      draft,
+      xm5,
+      taken,
+      'add film grain',
+    )
+    expect(p.basedOn).toBeUndefined()
+    expect(p.recipe).toMatchObject({
+      name: 'Summer Fade',
+      film: 'Classic Chrome',
+      wb_shift: [2, -4],
+      shadow: -1,
+      grain: 'weak-small',
+    })
+    expect(p.changes.map((c) => c.label)).toEqual(['Grain'])
+  })
+
+  it('keeps the draft when the model starts blank for a tweak', () => {
+    const p = readStudioReply(
+      '{"reply":"Grain.","base":null,"set":{"grain":"weak-small"}}',
+      refs,
+      draft,
+      xm5,
+      taken,
+      'add film grain',
+    )
+    expect(p.recipe).toMatchObject({ film: 'Classic Chrome', shadow: -1, grain: 'weak-small' })
+  })
+
+  it('keeps the draft when the base is not a reference at all', () => {
+    const p = readStudioReply(
+      '{"reply":"Grain.","base":"Portra 400","set":{"grain":"weak-small"}}',
+      refs,
+      draft,
+      xm5,
+      taken,
+      'more grain',
+    )
+    expect(p.recipe).toMatchObject({ name: 'Summer Fade', grain: 'weak-small' })
+  })
+
+  it('switches to a reference the user names', () => {
+    const p = readStudioReply(
+      '{"reply":"Kodachrome instead.","name":"Kodachrome Fade","base":"Kodachrome 64","set":{"shadow":-1}}',
+      refs,
+      draft,
+      xm5,
+      taken,
+      'make it from Kodachrome 64',
+    )
+    expect(p.basedOn).toBe('Kodachrome 64')
+    expect(p.recipe).toMatchObject({ name: 'Kodachrome Fade', wb_shift: [2, -5], shadow: -1 })
+  })
+
+  it('starts over when asked', () => {
+    const p = readStudioReply(
+      '{"reply":"Fresh start.","name":"Velvia Pop","base":null,"set":{"film":"Velvia","color":3}}',
+      refs,
+      draft,
+      xm5,
+      taken,
+      'start over with something vivid',
+    )
+    expect(p.recipe).toMatchObject({ name: 'Velvia Pop', film: 'Velvia', color: 3 })
+    expect(p.recipe.shadow ?? 0).toBe(0)
+  })
+
+  it('keeps the name unless asked to rename', () => {
+    const answer =
+      '{"reply":"Grain.","name":"Grainy Fade","base":"draft","set":{"grain":"weak-small"}}'
+    expect(readStudioReply(answer, refs, draft, xm5, taken, 'add grain').recipe.name).toBe(
+      'Summer Fade',
+    )
+    expect(
+      readStudioReply(answer, refs, draft, xm5, taken, 'add grain and call it something new').recipe
+        .name,
+    ).toBe('Grainy Fade')
+  })
+
+  it('leads the prompt with the draft and sends fewer references', () => {
+    const req = { request: 'add film grain', references: refs, draft, camera: xm5, taken }
+    const ctx = studioContext(req)
+    expect(ctx.refs.length).toBeLessThanOrEqual(4)
+    const prompt = studioPrompt(req.request, ctx.refs, draft, [])
+    expect(prompt.startsWith('Current draft (refine this): {"name":"Summer Fade"')).toBe(true)
+  })
+
+  it('tells a tweak from a request for another recipe', () => {
+    expect(asksForNewRecipe('add film grain')).toBe(false)
+    expect(asksForNewRecipe('warmer and less contrast')).toBe(false)
+    expect(asksForNewRecipe('try a different one')).toBe(true)
+    expect(asksForNewRecipe("I'd like more grain", 'Street Acros')).toBe(false)
+    expect(asksForNewRecipe('use street acros', 'Street Acros')).toBe(true)
+    expect(asksForNewRecipe('more like portra', 'Portra 400')).toBe(true)
   })
 })
 
