@@ -3,7 +3,7 @@
 # apps/fuji/app.json (the version the app shows and sends in hello), updates
 # CHANGELOG.md, tags vX.Y.Z and publishes the GitHub release; the native
 # Android and iOS builds (native.yml) then run for that release, and the APK
-# is attached to it.
+# is attached to it; the iOS build goes to TestFlight.
 name: Release
 
 on:
@@ -33,6 +33,12 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/native.yml
+    with:
+      # Signs the iOS build and uploads it to TestFlight once the App Store
+      # Connect key is configured (see native.yml).
+      testflight: ${{ vars.ASC_KEY_ID != '' }}
+    secrets:
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
 
   # Attach the Android APK to the GitHub release so it can be sideloaded from
   # the release page (workflow artifacts need a GitHub login and expire). Runs
