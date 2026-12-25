@@ -9,7 +9,7 @@ import {
 } from '@fuji-sync/recipes'
 import { useRouter } from 'expo-router'
 import React from 'react'
-import { Image, Linking, ScrollView, Text, View } from 'react-native'
+import { Image, Linking, Pressable, ScrollView, Text, View } from 'react-native'
 
 import { useCamera } from '@/lib/camera'
 import { haptic } from '@/lib/haptics'
@@ -42,6 +42,9 @@ export function RecipePreview({ page, site }: Props): React.JSX.Element {
   const fit = hasPage ? fitOf(cameraFromTitle(page.title), camera) : undefined
   const issues = recipe !== null ? recipeIssues(recipe, camera) : []
   const credit = [site, page.author].filter((x) => x !== '').join(' · ')
+  // The example photos are the recipe author's work, shown from their page.
+  const photoCredit =
+    page.author !== '' ? `Photos by ${page.author} on ${site}` : `Photos from ${site}`
 
   const add = (): void => {
     if (recipe === null) return
@@ -66,21 +69,33 @@ export function RecipePreview({ page, site }: Props): React.JSX.Element {
   return (
     <View className="gap-6">
       {page.images.length > 0 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerClassName="gap-2"
-        >
-          {page.images.map((uri) => (
-            <Image
-              key={uri}
-              source={{ uri }}
-              accessibilityLabel="Example photo from the recipe page"
-              className="h-44 w-64 rounded-2xl bg-neutral-200 dark:bg-fill-dark"
-              resizeMode="cover"
-            />
-          ))}
-        </ScrollView>
+        <View className="gap-2">
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerClassName="gap-2"
+          >
+            {page.images.map((uri) => (
+              <Pressable
+                key={uri}
+                disabled={!hasPage}
+                onPress={() => void Linking.openURL(page.url)}
+                accessibilityRole={hasPage ? 'link' : 'image'}
+                accessibilityLabel={`Example photo. ${photoCredit}`}
+                className="active:opacity-90"
+              >
+                <Image
+                  source={{ uri }}
+                  className="h-44 w-64 rounded-2xl bg-neutral-200 dark:bg-fill-dark"
+                  resizeMode="cover"
+                />
+              </Pressable>
+            ))}
+          </ScrollView>
+          <Text className="px-1 text-footnote text-neutral-500 dark:text-neutral-400">
+            {photoCredit}
+          </Text>
+        </View>
       ) : null}
 
       {recipe !== null ? (

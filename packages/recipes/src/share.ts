@@ -64,9 +64,20 @@ export function recipeLink(r: Recipe): string {
 }
 
 /** The message for a share sheet: settings first, then where it came from. */
-export function shareMessage(r: Recipe, source?: { title: string; url: string }): string {
+export function shareMessage(
+  r: Recipe,
+  source?: { title: string; url: string; author?: string; site?: string },
+): string {
   const parts = [recipeLines(r).join('\n')]
-  if (source !== undefined && source.url !== '')
-    parts.push(`Recipe: ${source.title}\n${source.url}`)
+  if (source !== undefined && source.url !== '') {
+    // Credit the recipe's author and site, not just the link.
+    const by = [
+      source.author !== undefined && source.author !== '' ? `by ${source.author}` : '',
+      source.site !== undefined && source.site !== '' ? `(${source.site})` : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+    parts.push(`Recipe: ${source.title}${by !== '' ? ` ${by}` : ''}\n${source.url}`)
+  }
   return parts.join('\n\n')
 }
