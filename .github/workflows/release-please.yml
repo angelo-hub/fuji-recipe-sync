@@ -2,7 +2,8 @@
 # Merging it bumps the version in package.json, apps/fuji/package.json and
 # apps/fuji/app.json (the version the app shows and sends in hello), updates
 # CHANGELOG.md, tags vX.Y.Z and publishes the GitHub release; the native
-# Android and iOS builds (native.yml) then run for that release.
+# Android and iOS builds (native.yml) then run for that release, and the APK
+# is attached to it.
 name: Release
 
 on:
@@ -18,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - id: release
         uses: googleapis/release-please-action@v4
@@ -31,3 +33,28 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/native.yml
+
+  # Attach the Android APK to the GitHub release so it can be sideloaded from
+  # the release page (workflow artifacts need a GitHub login and expire). Runs
+  # even if the iOS half of native.yml failed, as long as Android uploaded.
+  attach-apk:
+    needs: [release-please, native]
+    if: ${{ !cancelled() && needs.release-please.outputs.created == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-android'
+          path: out
+          merge-multiple: true
+      - name: Upload the APK to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          shopt -s nullglob
+          apks=(out/*.apk)
+          if [ ${#apks[@]} -eq 0 ]; then echo "::error::no APK in the android artifact"; exit 1; fi
+          gh release upload "$TAG" "${apks[@]}" --clobber --repo "$GITHUB_REPOSITORY"
