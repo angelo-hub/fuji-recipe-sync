@@ -9,6 +9,7 @@ import '../global.css'
 
 import { useCamera } from '@/lib/camera'
 import { useLink } from '@/lib/link'
+import { useUsb } from '@/lib/usb'
 import { queryClient } from '@/lib/queries'
 import { useThemeColors } from '@/lib/theme'
 import { ToastHost } from '@/ui/ToastHost'
@@ -24,8 +25,11 @@ export default function RootLayout(): React.JSX.Element {
   useEffect(() => {
     void hideSplash({ fade: true })
   }, [])
-  // A camera on the remote that the app knows becomes the camera recipes are checked against.
-  const model = useLink((s) => s.camera?.model)
+  // A connected camera the app knows (on USB-C or on the remote) becomes the
+  // camera recipes are checked against.
+  const remoteModel = useLink((s) => s.camera?.model)
+  const usbModel = useUsb((s) => (s.state === 'ready' && s.model !== '' ? s.model : undefined))
+  const model = usbModel ?? remoteModel
   const detect = useCamera((s) => s.detect)
   useEffect(() => detect(model), [detect, model])
   return (
@@ -68,7 +72,7 @@ export default function RootLayout(): React.JSX.Element {
           <Stack.Screen name="browse/index" options={{ title: 'Browse recipes' }} />
           <Stack.Screen name="browse/[id]" options={{ title: 'Recipe' }} />
           <Stack.Screen name="import" options={{ title: 'Import recipe' }} />
-          <Stack.Screen name="usb" options={{ title: 'Camera over USB' }} />
+          <Stack.Screen name="usb" options={{ title: 'Camera over USB-C' }} />
           <Stack.Screen name="match" options={{ title: 'Match photos' }} />
         </Stack>
         <ToastHost />

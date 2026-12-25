@@ -40,6 +40,7 @@ import { SparkleIcon } from 'phosphor-react-native/src/icons/Sparkle'
 import { TagIcon } from 'phosphor-react-native/src/icons/Tag'
 import { ThermometerIcon } from 'phosphor-react-native/src/icons/Thermometer'
 import { TrashIcon } from 'phosphor-react-native/src/icons/Trash'
+import { UsbIcon } from 'phosphor-react-native/src/icons/Usb'
 import { WarningIcon } from 'phosphor-react-native/src/icons/Warning'
 import { XIcon } from 'phosphor-react-native/src/icons/X'
 import React from 'react'
@@ -65,6 +66,7 @@ const ICONS = {
   film: { glyph: FilmStripIcon },
   remote: { glyph: BroadcastIcon },
   bluetooth: { glyph: BluetoothIcon },
+  usb: { glyph: UsbIcon, weight: 'bold' },
   sync: { glyph: ArrowsClockwiseIcon },
   undo: { glyph: ArrowCounterClockwiseIcon },
   check: { glyph: CheckCircleIcon, weight: 'fill' },

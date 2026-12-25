@@ -10,6 +10,7 @@ import { APP_VERSION } from '@/lib/appInfo'
 import { libraryRecipes, useLibrary } from '@/lib/library'
 import { useCamera } from '@/lib/camera'
 import { useLink } from '@/lib/link'
+import { useUsb } from '@/lib/usb'
 import { showToast } from '@/lib/toast'
 import { Card } from '@/ui/Card'
 import { FirmwareCard } from '@/ui/FirmwareCard'
@@ -81,6 +82,8 @@ export default function Settings(): React.JSX.Element {
   const forget = useLink((s) => s.forget)
   const push = useLink((s) => s.push)
   const pull = useLink((s) => s.pull)
+  const usbReady = useUsb((s) => s.state === 'ready')
+  const usbModel = useUsb((s) => s.model)
 
   return (
     <ScrollView
@@ -94,6 +97,16 @@ export default function Settings(): React.JSX.Element {
           leading={<IconTile name="cameraFill" color="orange" />}
           detail="Change"
           onPress={() => router.push('/camera')}
+          last
+        />
+      </Card>
+
+      <Card title="USB-C" padded={false}>
+        <ListRow
+          title={usbReady ? `${usbModel || 'Camera'} connected` : 'Camera over USB-C'}
+          subtitle="Read and write C1–C3 with a cable, no remote needed"
+          leading={<IconTile name="usb" color={usbReady ? 'green' : 'orange'} />}
+          onPress={() => router.push('/usb')}
           last
         />
       </Card>
@@ -152,16 +165,6 @@ export default function Settings(): React.JSX.Element {
       </Card>
 
       <FirmwareCard />
-
-      <Card title="Labs" padded={false}>
-        <ListRow
-          title="Camera over USB-C"
-          subtitle="Read the camera directly, without the remote"
-          leading={<IconTile name="cameraFill" color="orange" />}
-          onPress={() => router.push('/usb')}
-          last
-        />
-      </Card>
 
       <Card title="Library file" padded={false}>
         <ListRow

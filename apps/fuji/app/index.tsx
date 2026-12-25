@@ -18,6 +18,8 @@ import { haptic } from '@/lib/haptics'
 import { useLibrary } from '@/lib/library'
 import { useLink, useSyncStatus } from '@/lib/link'
 import { useMatchScan } from '@/lib/matchScan'
+import { refreshSlots, useSlots } from '@/lib/slots'
+import { useUsb } from '@/lib/usb'
 import type { SyncStatus } from '@/lib/sync'
 import { photoUri, usePhotos } from '@/lib/photos'
 import { useThemeColors, type SystemColor } from '@/lib/theme'
@@ -136,15 +138,18 @@ export default function Home(): React.JSX.Element {
   const linkState = useLink((s) => s.linkState)
   const remote = useLink((s) => s.remote)
   const hello = useLink((s) => s.hello)
-  const camera = useLink((s) => s.camera)
-  const slots = useLink((s) => s.slots)
-  const slotsLoading = useLink((s) => s.slotsLoading)
+  const view = useSlots()
+  const { camera, slots, slotsLoading } = view
+  const usbState = useUsb((s) => s.state)
+  const usbModel = useUsb((s) => s.model)
+  const usbConnecting = useUsb((s) => s.connecting)
+  const usbError = useUsb((s) => s.error)
+  const connectUsb = useUsb((s) => s.connect)
   const error = useLink((s) => s.error)
   const busy = useLink((s) => s.busy)
   const connect = useLink((s) => s.connect)
   const push = useLink((s) => s.push)
   const pull = useLink((s) => s.pull)
-  const refreshSlots = useLink((s) => s.refreshSlots)
   const items = useLibrary((s) => s.items)
   const photos = usePhotos((s) => s.photos)
   const myCamera = useCamera((s) => s.camera)
@@ -152,6 +157,9 @@ export default function Home(): React.JSX.Element {
   const scan = useMatchScan()
 
   const connected = linkState === 'connected'
+  const viaUsb = view.source === 'usb'
+  // Offer USB-C when nothing else is connected and the phone can be a USB host.
+  const offerUsb = !viaUsb && !connected && usbState !== 'unsupported'
   const r = remoteLine(linkState, remote?.name)
   const c = cameraLine(camera)
   const nameOf = (id: string): string => items.find((i) => i.id === id)?.recipe.name ?? ''
@@ -216,25 +224,52 @@ export default function Home(): React.JSX.Element {
       ) : null}
 
       <Card index={0} padded={false}>
-        <ListRow
-          leading={
-            <IconTile name="remoteFill" color={remote === null ? 'blue' : TONE_COLOR[r.tone]} />
-          }
-          title={remote === null ? 'Connect your remote' : r.text}
-          subtitle={
-            remote === null
-              ? 'The ESP32 remote writes recipes to your camera'
-              : hello !== null
-                ? `Firmware ${hello.fw} · ${hello.library.count} recipes on the remote`
-                : (remote.name ?? undefined)
-          }
-          detail={remote !== null && linkState === 'idle' ? 'Connect' : undefined}
-          onPress={() =>
-            remote !== null && linkState === 'idle' ? void connect(remote) : router.push('/remote')
-          }
-          last={!connected}
-        />
-        {connected ? (
+        {viaUsb ? (
+          <ListRow
+            leading={<IconTile name="usb" color="green" />}
+            title="Connected over USB-C"
+            subtitle={`${usbModel || 'The camera'} is plugged into this phone, no remote needed`}
+            detail="Manage"
+            onPress={() => router.push('/usb')}
+          />
+        ) : (
+          <ListRow
+            leading={
+              <IconTile name="remoteFill" color={remote === null ? 'blue' : TONE_COLOR[r.tone]} />
+            }
+            title={remote === null ? 'Connect your remote' : r.text}
+            subtitle={
+              remote === null
+                ? 'The ESP32 remote writes recipes to your camera'
+                : hello !== null
+                  ? `Firmware ${hello.fw} · ${hello.library.count} recipes on the remote`
+                  : (remote.name ?? undefined)
+            }
+            detail={remote !== null && linkState === 'idle' ? 'Connect' : undefined}
+            onPress={() =>
+              remote !== null && linkState === 'idle'
+                ? void connect(remote)
+                : router.push('/remote')
+            }
+            last={!connected && !offerUsb}
+          />
+        )}
+        {offerUsb ? (
+          <ListRow
+            leading={<IconTile name="usb" color="orange" />}
+            title="Or plug the camera into this phone"
+            subtitle={
+              usbConnecting
+                ? 'Looking for the camera…'
+                : (usbError ?? 'USB-C cable, no remote needed')
+            }
+            detail={usbConnecting ? undefined : 'Connect'}
+            onPress={usbConnecting ? undefined : () => void connectUsb()}
+            chevron={false}
+            last
+          />
+        ) : null}
+        {view.source !== null ? (
           <ListRow
             leading={<IconTile name="cameraFill" color={TONE_COLOR[c.tone]} />}
             title={c.text}
@@ -245,7 +280,7 @@ export default function Home(): React.JSX.Element {
             last={camera?.state !== 'ready'}
           />
         ) : null}
-        {connected && camera?.state === 'ready'
+        {view.ready
           ? SLOTS.map((slot, i) => {
               const content = slots?.find((s) => s.slot === slot)
               const title = content?.recipe != null ? cameraName(content.recipe.name) : 'Empty'
