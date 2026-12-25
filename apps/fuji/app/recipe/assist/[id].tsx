@@ -1,4 +1,4 @@
-import { summary, type Film } from '@fuji-sync/recipes'
+import { needsAdapting, summary, type Film } from '@fuji-sync/recipes'
 import { Stack, useLocalSearchParams } from 'expo-router'
 import React, { useEffect, useRef, useState } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native'
@@ -7,14 +7,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   NO_MESSAGES,
   STARTERS,
+  adaptPrompt,
   assistantMode,
+  isQuickPick,
   isStale,
   useAssistant,
   type ChatMessage,
 } from '@/lib/assistant'
 import { useCamera } from '@/lib/camera'
 import { haptic } from '@/lib/haptics'
-import { useLibrary } from '@/lib/library'
+import { sourceOf, useLibrary } from '@/lib/library'
 import { useThemeColors } from '@/lib/theme'
 import { showToast } from '@/lib/toast'
 import {
@@ -34,7 +36,8 @@ import { FilmSwatch } from '@/ui/FilmSwatch'
 // settings shows the change; Apply saves it as a new version of this recipe,
 // Save as fork saves it as a new recipe and leaves this one alone. The model
 // runs on the phone (Apple Intelligence or Gemini Nano); without one, basic
-// rules answer. Opened with a `prompt`, it sends that straight away.
+// rules answer. Opened with a quick-pick `prompt`, it sends that straight away;
+// any other prompt (a link from outside) waits in the message box.
 
 /** Offered after an applied change, when a model can follow the conversation. */
 const FOLLOW_UPS = ['A little more', 'Tone it down', 'Cooler instead']
@@ -73,6 +76,7 @@ export default function AssistantScreen(): React.JSX.Element {
   const camera = useCamera((s) => s.camera)
   const status = useAssistant((s) => s.status)
   const busy = useAssistant((s) => s.busy)
+  const activity = useAssistant((s) => s.activity)
   const messages = useAssistant((s) => s.chats[id] ?? NO_MESSAGES)
   const [input, setInput] = useState('')
   const scroll = useRef<ScrollView>(null)
@@ -88,7 +92,9 @@ export default function AssistantScreen(): React.JSX.Element {
     if (sentPrompt.current || prompt === undefined || item === undefined || status === 'checking')
       return
     sentPrompt.current = true
-    void useAssistant.getState().ask(item.id, item.recipe, prompt, camera)
+    if (isQuickPick(prompt, camera))
+      void useAssistant.getState().ask(item.id, item.recipe, prompt, camera)
+    else setInput(prompt)
   }, [prompt, item, status, camera])
 
   if (item === undefined) {
@@ -105,8 +111,12 @@ export default function AssistantScreen(): React.JSX.Element {
     useAssistant.getState().settle(item.id, m.id, outcome)
 
   const apply = (m: ChatMessage): void => {
-    if (m.proposal === undefined || isStale(m, item.recipe)) return
-    useLibrary.getState().update(item.id, m.proposal.recipe, { author: 'assistant', note: m.text })
+    if (m.proposal === undefined || isStale(m, item.recipe, item.adaptedFor)) return
+    useLibrary.getState().update(item.id, m.proposal.recipe, {
+      author: 'assistant',
+      note: m.text,
+      adaptedFor: m.proposal.adaptedFor ?? m.baseAdaptedFor ?? null,
+    })
     settle(m, 'applied')
     haptic('success')
   }
@@ -116,6 +126,7 @@ export default function AssistantScreen(): React.JSX.Element {
     const newId = useLibrary.getState().fork(item.id, m.proposal.recipe, {
       author: 'assistant',
       note: m.text,
+      adaptedFor: m.proposal.adaptedFor ?? m.baseAdaptedFor ?? null,
     })
     if (newId === null) {
       showToast('The library is full (32 recipes)', 'error')
@@ -179,7 +190,14 @@ export default function AssistantScreen(): React.JSX.Element {
           <AssistantBubble
             below={
               messages.length === 0 && prompt === undefined ? (
-                <Suggestions items={STARTERS} onPick={send} />
+                <Suggestions
+                  items={
+                    needsAdapting(item.recipe, camera, sourceOf(item, camera))
+                      ? [adaptPrompt(camera), ...STARTERS]
+                      : STARTERS
+                  }
+                  onPick={send}
+                />
               ) : undefined
             }
           >
@@ -194,12 +212,13 @@ export default function AssistantScreen(): React.JSX.Element {
                 key={m.id}
                 error={m.error === true}
                 avatar={messages[i + 1]?.role !== 'assistant'}
+                {...(m.sources !== undefined ? { sources: m.sources } : {})}
                 below={
                   m.proposal !== undefined ? (
                     <ProposalCard
                       proposal={m.proposal}
                       outcome={m.outcome}
-                      stale={isStale(m, item.recipe)}
+                      stale={isStale(m, item.recipe, item.adaptedFor)}
                       onApply={() => apply(m)}
                       onFork={() => fork(m)}
                       onDismiss={() => settle(m, 'dismissed')}
@@ -212,7 +231,7 @@ export default function AssistantScreen(): React.JSX.Element {
             ),
           )}
 
-          {busy ? <TypingBubble /> : null}
+          {busy ? <TypingBubble {...(activity !== undefined ? { activity } : {})} /> : null}
           {showFollowUps ? (
             <View className="pl-9">
               <Suggestions items={FOLLOW_UPS} onPick={send} />

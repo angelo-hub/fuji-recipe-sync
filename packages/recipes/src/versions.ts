@@ -16,6 +16,8 @@ export interface RecipeVersion {
   author: VersionAuthor
   /** What changed, in words: the assistant's reply, "Restored from …". */
   note?: string
+  /** Camera id this version was adapted for (the adapt tool), if any. */
+  adaptedFor?: string
 }
 
 /** Where a fork came from. */
@@ -42,7 +44,7 @@ function same(a: Recipe, b: Recipe): boolean {
 export function commitVersion(
   history: readonly RecipeVersion[],
   recipe: Recipe,
-  meta: { id: string; at: number; author: VersionAuthor; note?: string },
+  meta: { id: string; at: number; author: VersionAuthor; note?: string; adaptedFor?: string },
   previous?: Recipe,
 ): RecipeVersion[] {
   const out = [...history]
@@ -52,13 +54,20 @@ export function commitVersion(
   const last = out[out.length - 1]
   // A save that changes nothing adds nothing, except a restore: restoring an
   // older version equal to the current one is still recorded, as promised.
-  if (last !== undefined && meta.author !== 'restore' && same(last.recipe, recipe)) return out
+  if (
+    last !== undefined &&
+    meta.author !== 'restore' &&
+    same(last.recipe, recipe) &&
+    last.adaptedFor === meta.adaptedFor
+  )
+    return out
   out.push({
     id: meta.id,
     at: meta.at,
     recipe: normalize(recipe),
     author: meta.author,
     ...(meta.note !== undefined && meta.note !== '' ? { note: meta.note } : {}),
+    ...(meta.adaptedFor !== undefined ? { adaptedFor: meta.adaptedFor } : {}),
   })
   if (out.length > HISTORY_MAX) out.splice(1, out.length - HISTORY_MAX)
   return out

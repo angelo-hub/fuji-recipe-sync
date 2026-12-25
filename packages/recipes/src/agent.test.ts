@@ -135,11 +135,21 @@ describe('reading model answers', () => {
     expect(notes.length).toBeGreaterThanOrEqual(3)
   })
 
+  it('records a save that only changes the adaptation marker', () => {
+    const r: Recipe = { name: 'A', film: 'Provia' }
+    const one = commitVersion([], r, { id: 'v1', at: 1, author: 'you' })
+    const two = commitVersion(one, r, { id: 'v2', at: 2, author: 'assistant', adaptedFor: 'x-t4' })
+    expect(two.map((v) => v.adaptedFor)).toEqual([undefined, 'x-t4'])
+    expect(
+      commitVersion(two, r, { id: 'v3', at: 3, author: 'you', adaptedFor: 'x-t4' }),
+    ).toHaveLength(2)
+  })
+
   it('skips what the camera cannot do', () => {
     const { recipe, notes } = applySettings(
       base,
       { film: 'Reala Ace', clarity: -2, iso: 400 },
-      xpro3,
+      { ...xpro3, clarity: false },
     )
     expect(recipe.film).toBe('Classic Chrome')
     expect(recipe.clarity).toBe(0)

@@ -77,8 +77,32 @@ draft; **Add to library** saves it, linked to the recipe it started from.
 
 Without an on-device model (older iPhones, Apple Intelligence off, Android phones
 without Gemini Nano) the assistant falls back to basic rules (`rules.ts`) that
-understand warmer/cooler, contrast, saturation, grain, softness, exposure and
-black and white.
+understand warmer/cooler, contrast, saturation, grain, softness, exposure,
+black and white and film stocks by name.
+
+**Film knowledge** (`knowledge.ts`): what each film simulation looks like and
+when it arrived, the sensor generations (Bayer, X-Trans I to V) and how recipes
+move between them, and ~20 classic stocks (Kodachrome, Portra, Tri-X, Superia,
+CineStill, …), each with a starting recipe. A request carries only the notes it
+names, at most five short lines; a named stock is also offered to the Studio as
+a reference, and the basic rules start from it.
+
+**Tools.** The assistant has two, both shared TypeScript so iOS and Android
+behave the same:
+
+- **Adapt** (`adapt.ts`) makes a recipe written for another camera fit yours:
+  a missing film simulation becomes its nearest stand-in with tone and colour
+  moved toward the original (Reala Ace → Provia with more contrast, Nostalgic
+  Neg → warmer Classic Neg, Eterna Bleach → Eterna with less colour), Clarity
+  on a body without it becomes a sharpness step, and Color Chrome FX Blue moves
+  a step between X-Trans IV and V. It is deterministic, so it works without a
+  model; the recipe page offers **Adapt for my …** when needed, and asking
+  "adapt this", "convert it" or "make it work on my camera" in the chat runs it.
+- **Lookup** (`apps/fuji/lib/lookup.ts`) reads a short Wikipedia summary. It
+  runs when the request names a film the knowledge base lacks ("Natura 1600",
+  "Aerochrome"), or when the model answers `{"lookup": "<topic>"}`; at most
+  once per request. Only the search term leaves the phone, and a term the model picks must be made of the user's own words plus film vocabulary (`topicAllowed`), so recipe names and the conversation never do; the chat shows the
+  lookup while it runs and links the page under the reply.
 
 ## Prerequisites
 

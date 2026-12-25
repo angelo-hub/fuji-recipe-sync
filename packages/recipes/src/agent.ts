@@ -17,6 +17,7 @@ import {
   type Recipe,
   type ToneKey,
 } from './recipe.ts'
+import { knowledgeFor, unknownFilmIn } from './knowledge.ts'
 import { parseRecipe } from './validate.ts'
 import { diffRecipes, type RecipeChange } from './versions.ts'
 
@@ -51,7 +52,39 @@ export interface AgentProposal {
   reply: string
   /** Values that were adjusted or ignored to fit the camera. */
   notes: string[]
+  /** Pages the assistant looked up on the way. */
+  sources?: Source[]
+  /** Set by the adapt tool: the camera id the recipe now fits. */
+  adaptedFor?: string
 }
+
+/** A page a lookup read: its title and where to open it. */
+export interface Source {
+  title: string
+  url: string
+}
+
+export interface LookupResult extends Source {
+  /** A short plain-text summary, a few hundred characters. */
+  text: string
+}
+
+/**
+ * Looks a topic up on the web (the app uses Wikipedia). Undefined when nothing
+ * was found; it should not throw.
+ */
+export type Lookup = (topic: string) => Promise<LookupResult | undefined>
+
+/** Thrown when a request is cancelled before the model is asked. */
+export class CancelledError extends Error {
+  constructor() {
+    super('cancelled')
+    this.name = 'CancelledError'
+  }
+}
+
+/** Lookups one request may make: each costs a round trip and a slice of context. */
+export const LOOKUPS_MAX = 1
 
 const fmt = (n: number): string => (n > 0 ? `+${n}` : String(n))
 const toneLine = (k: ToneKey): string => {
@@ -84,8 +117,20 @@ export function settingsGuide(camera: CameraProfile): string[] {
   ]
 }
 
+/** How the model uses notes and, when it may, lookups. Shared by the editor and the studio. */
+export function knowledgeGuide(lookup: boolean): string[] {
+  return [
+    'Notes, when given, are facts about film stocks, film simulations and cameras: rely on them over your memory.',
+    ...(lookup
+      ? [
+          'If the user names a film, photographer or style that neither the notes nor you know well, you may answer {"lookup": "<topic>"} first to read a short encyclopedia summary. Look up at most once.',
+        ]
+      : []),
+  ]
+}
+
 /** The system instructions: what each setting means, its values, and the reply format. */
-export function agentInstructions(camera: CameraProfile): string {
+export function agentInstructions(camera: CameraProfile, opts: { lookup?: boolean } = {}): string {
   return [
     `You edit Fujifilm film simulation recipes for a ${camera.name}.`,
     'The user asks for a change in plain words. Answer with ONE JSON object and nothing else:',
@@ -94,6 +139,8 @@ export function agentInstructions(camera: CameraProfile): string {
     '',
     ...settingsGuide(camera),
     '- name: a new recipe name, only if the user asks',
+    '',
+    ...knowledgeGuide(opts.lookup === true),
     '',
     'Example. User: "make it a bit warmer with softer highlights"',
     '{"reply": "Shifted white balance toward red and softened the highlights.", "set": {"wb_shift": [3, -3], "highlight": -1}}',
@@ -117,6 +164,7 @@ export function agentPrompt(
   recipe: Recipe,
   request: string,
   history: readonly AgentTurn[],
+  notes: readonly string[] = [],
 ): string {
   const lines = [`Current recipe: ${recipeJson(recipe)}`]
   const recent = history.slice(-HISTORY_TURNS)
@@ -124,8 +172,13 @@ export function agentPrompt(
     lines.push('', 'Conversation so far:')
     for (const t of recent) lines.push(`${t.role === 'user' ? 'User' : 'You'}: ${t.text}`)
   }
-  lines.push('', `User: ${request.trim()}`)
+  lines.push(...notesBlock(notes), '', `User: ${request.trim()}`)
   return lines.join('\n')
+}
+
+/** The notes as prompt lines; nothing when there are none. */
+export function notesBlock(notes: readonly string[]): string[] {
+  return notes.length === 0 ? [] : ['', 'Notes:', ...notes.map((n) => `- ${n}`)]
 }
 
 /** The JSON object in a model's answer, which may come in a code fence or with words around it. */
@@ -375,6 +428,83 @@ export interface AgentRequest {
   camera: CameraProfile
   /** Model calls before giving up; the second and later ones say what was wrong. */
   attempts?: number
+  /** The web tool: the model may ask for one lookup, and an unknown film is looked up first. */
+  lookup?: Lookup
+  /** Called as a lookup starts, to show it in the chat. */
+  onLookup?: (topic: string) => void
+  /** Called as a lookup settles. */
+  onLookupDone?: () => void
+  /** True once the request is no longer wanted. */
+  cancelled?: () => boolean
+}
+
+/** Lookup options for a request: the tool, the hook, and a film to fetch first. */
+export function lookupOptions(req: {
+  request: string
+  lookup?: Lookup
+  onLookup?: (topic: string) => void
+  onLookupDone?: () => void
+  cancelled?: () => boolean
+}): {
+  lookup?: Lookup
+  prefetch?: string
+  onLookup?: (topic: string) => void
+  onLookupDone?: () => void
+  allowTopic?: (topic: string) => boolean
+  cancelled?: () => boolean
+} {
+  const cancel = req.cancelled !== undefined ? { cancelled: req.cancelled } : {}
+  if (req.lookup === undefined) return cancel
+  const prefetch = unknownFilmIn(req.request)
+  return {
+    lookup: req.lookup,
+    ...(prefetch !== undefined ? { prefetch } : {}),
+    ...(req.onLookup !== undefined ? { onLookup: req.onLookup } : {}),
+    ...(req.onLookupDone !== undefined ? { onLookupDone: req.onLookupDone } : {}),
+    allowTopic: (topic: string) => topicAllowed(topic, req.request),
+    ...cancel,
+  }
+}
+
+/** Words a lookup may add to the user's own: makers and kinds of film. */
+const LOOKUP_WORDS = new Set(
+  (
+    'kodak fuji fujifilm fujicolor fujichrome ilford agfa agfaphoto polaroid lomography cinestill ' +
+    'film films stock emulsion slide negative reversal colour color black white monochrome infrared ' +
+    'cinema motion picture photography photographic photographer process processing print prints ' +
+    'look style aesthetic camera the of and'
+  ).split(' '),
+)
+
+/** Words in any script; punctuation and spaces separate them. */
+const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+
+/**
+ * Whether a lookup topic is made of the user's words: every word in it is in
+ * the request (or starts one, "aerochrome" for "aerochrome's") or is film
+ * vocabulary. Keeps recipe names, settings and the conversation off the network.
+ */
+export function topicAllowed(topic: string, request: string): boolean {
+  const said = words(request)
+  const asked = words(topic)
+  if (asked.length === 0) return false
+  // Nothing but words and plain separators: no symbols or emoji the word check can't see.
+  if (/[^\p{L}\p{M}\p{N}\s\-'’.,&()]/u.test(topic)) return false
+  if (!asked.some((w) => !LOOKUP_WORDS.has(w))) return false // "film" alone says nothing
+  return asked.every((w) => LOOKUP_WORDS.has(w) || said.some((s) => s === w || s.startsWith(w)))
+}
+
+/** The topic of a lookup request ({"lookup": "Kodak Aerochrome"}), if the answer is one. */
+export function lookupTopic(text: string): string | undefined {
+  let json: unknown
+  try {
+    json = extractJson(text)
+  } catch {
+    return undefined
+  }
+  if (typeof json !== 'object' || json === null) return undefined
+  const topic = (json as { lookup?: unknown }).lookup
+  return typeof topic === 'string' && topic.trim() !== '' ? topic.trim().slice(0, 80) : undefined
 }
 
 /**
@@ -383,13 +513,54 @@ export interface AgentRequest {
  */
 export async function generateWithRetry<T>(
   model: LanguageModel,
-  opts: { instructions: string; prompt: string; attempts?: number; maxTokens?: number },
+  opts: {
+    instructions: string
+    prompt: string
+    attempts?: number
+    maxTokens?: number
+    lookup?: Lookup
+    /** A topic to look up before asking (a film the notes don't cover). */
+    prefetch?: string
+    /** Called as each lookup starts, to show it. */
+    onLookup?: (topic: string) => void
+    /** Called as each lookup settles, found or not. */
+    onLookupDone?: () => void
+    /** Whether a topic may be sent; a refused one is not looked up. */
+    allowTopic?: (topic: string) => boolean
+    /** Called with each page a lookup read. */
+    onSource?: (source: Source) => void
+    /** True once the request is no longer wanted (its chat was cleared); checked before each model call. */
+    cancelled?: () => boolean
+  },
   read: (text: string) => T,
 ): Promise<T> {
   const attempts = Math.max(1, opts.attempts ?? 2)
-  let prompt = opts.prompt
+  let base = opts.prompt
   let lastError = 'no answer'
+  let lookups = 0
+  const look = async (topic: string): Promise<string> => {
+    lookups++
+    if (opts.cancelled?.() === true) throw new CancelledError()
+    // The model has seen the recipe and the conversation; only the user's own
+    // words (and film vocabulary) may leave the phone.
+    if (opts.allowTopic !== undefined && !opts.allowTopic(topic))
+      return `Lookup "${topic}" was not made: look up only a film or style the user named, in their words.`
+    opts.onLookup?.(topic)
+    try {
+      const found = await opts.lookup!(topic).catch(() => undefined)
+      if (found !== undefined) opts.onSource?.({ title: found.title, url: found.url })
+      return `Lookup "${topic}": ${found !== undefined ? `${found.title}. ${found.text}` : 'nothing found.'}`
+    } finally {
+      opts.onLookupDone?.()
+    }
+  }
+  // A film the notes don't cover is looked up before the model is asked.
+  if (opts.lookup !== undefined && opts.prefetch !== undefined)
+    base = `${base}\n\n${await look(opts.prefetch)}`
+  let prompt = base
   for (let i = 0; i < attempts; i++) {
+    // A lookup can take seconds; don't start the model for a request that was dropped meanwhile.
+    if (opts.cancelled?.() === true) throw new CancelledError()
     // A little randomness on a retry so the model doesn't repeat itself exactly.
     const text = await model.generate({
       instructions: opts.instructions,
@@ -397,25 +568,46 @@ export async function generateWithRetry<T>(
       temperature: i === 0 ? 0.2 : 0.5,
       maxTokens: opts.maxTokens ?? 300,
     })
+    const topic = opts.lookup !== undefined ? lookupTopic(text) : undefined
+    if (topic !== undefined) {
+      // A lookup is a step, not a failed answer: it doesn't use up an attempt.
+      if (lookups < LOOKUPS_MAX) {
+        i--
+        base = `${base}\n\n${await look(topic)}\nNow answer the user with the JSON object; no more lookups.`
+        prompt = base
+        continue
+      }
+      lastError = 'it asked for a second lookup'
+      prompt = `${base}\n\nNo more lookups. Answer with the JSON object.`
+      continue
+    }
     try {
       return read(text)
     } catch (e) {
       lastError = e instanceof Error ? e.message : String(e)
-      prompt = `${opts.prompt}\n\nYour last answer could not be used (${lastError}). Answer again with only the JSON object.`
+      prompt = `${base}\n\nYour last answer could not be used (${lastError}). Answer again with only the JSON object.`
     }
   }
   throw new Error(`The assistant's answer could not be used: ${lastError}`)
 }
 
-/** Asks the model for a change and reads its answer, retrying once with the problem. */
-export function runAgent(model: LanguageModel, req: AgentRequest): Promise<AgentProposal> {
-  return generateWithRetry(
+/**
+ * Asks the model for a change and reads its answer, retrying once with the
+ * problem. Notes from the knowledge base on what the request names go along.
+ */
+export async function runAgent(model: LanguageModel, req: AgentRequest): Promise<AgentProposal> {
+  const { lines } = knowledgeFor(req.request, req.camera, { film: req.recipe.film })
+  const sources: Source[] = []
+  const proposal = await generateWithRetry(
     model,
     {
-      instructions: agentInstructions(req.camera),
-      prompt: agentPrompt(req.recipe, req.request, req.history ?? []),
+      instructions: agentInstructions(req.camera, { lookup: req.lookup !== undefined }),
+      prompt: agentPrompt(req.recipe, req.request, req.history ?? [], lines),
       attempts: req.attempts,
+      ...lookupOptions(req),
+      onSource: (s) => sources.push(s),
     },
     (text) => readAgentReply(text, req.recipe, req.camera),
   )
+  return sources.length > 0 ? { ...proposal, sources } : proposal
 }

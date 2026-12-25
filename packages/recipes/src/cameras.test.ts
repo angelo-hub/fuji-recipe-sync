@@ -32,10 +32,9 @@ describe('cameras', () => {
     const reala: Recipe = { name: 'R', film: 'Reala Ace', clarity: -2 }
     expect(recipeIssues(reala, xm5)).toEqual([])
     expect(recipeIssues(reala, x100v).map((i) => i.level)).toEqual(['error'])
-    expect(recipeIssues(reala, cameraByModel('X-Pro3')!).map((i) => i.level)).toEqual([
-      'error',
-      'warn',
-    ])
+    expect(recipeIssues(reala, cameraByModel('X-Pro3')!).map((i) => i.level)).toEqual(['error'])
+    const noClarity = { ...x100v, clarity: false }
+    expect(recipeIssues(reala, noClarity).map((i) => i.level)).toEqual(['error', 'warn'])
   })
 })
 

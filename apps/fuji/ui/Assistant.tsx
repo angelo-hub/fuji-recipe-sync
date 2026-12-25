@@ -4,10 +4,11 @@ import {
   describeShooting,
   type AgentProposal,
   type Film,
+  type Source,
   type StudioProposal,
 } from '@fuji-sync/recipes'
 import React, { useEffect } from 'react'
-import { Pressable, Text, TextInput, View } from 'react-native'
+import { Linking, Pressable, Text, TextInput, View } from 'react-native'
 import Animated, {
   FadeIn,
   FadeInDown,
@@ -20,6 +21,7 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import { statusNote, useAssistant, type ChatMessage } from '@/lib/assistant'
+import { isWikipediaUrl } from '@/lib/lookup'
 import { haptic } from '@/lib/haptics'
 import { showToast } from '@/lib/toast'
 import { useThemeColors } from '@/lib/theme'
@@ -72,10 +74,13 @@ export function AssistantBubble({
   avatar = true,
   error = false,
   below,
+  sources,
 }: {
   children: React.ReactNode
   avatar?: boolean
   error?: boolean
+  /** Pages looked up for this answer, linked under the text. */
+  sources?: readonly Source[]
   /** Shown under the bubble, aligned with it (a proposal, suggestions). */
   below?: React.ReactNode
 }): React.JSX.Element {
@@ -99,6 +104,7 @@ export function AssistantBubble({
           ) : (
             children
           )}
+          {sources !== undefined && sources.length > 0 ? <Sources sources={sources} /> : null}
         </View>
         {below}
       </View>
@@ -106,11 +112,45 @@ export function AssistantBubble({
   )
 }
 
+/** "Wikipedia: Kodak Aerochrome", each opening the page. */
+function Sources({ sources }: { sources: readonly Source[] }): React.JSX.Element {
+  const { tint } = useThemeColors()
+  return (
+    <View className="mt-1.5 gap-1">
+      {sources
+        .filter((s) => isWikipediaUrl(s.url))
+        .map((s) => (
+          <Pressable
+            key={s.url}
+            onPress={() => void Linking.openURL(s.url)}
+            hitSlop={6}
+            accessibilityRole="link"
+            accessibilityLabel={`Open ${s.title} on Wikipedia`}
+            className="flex-row items-center gap-1"
+          >
+            <Icon name="link" size={11} color={tint} />
+            <Text className="text-footnote" style={{ color: tint }} numberOfLines={1}>
+              Wikipedia: {s.title}
+            </Text>
+          </Pressable>
+        ))}
+    </View>
+  )
+}
+
 /** Three dots that pulse in turn while the model is answering. */
-export function TypingBubble(): React.JSX.Element {
+export function TypingBubble({ activity }: { activity?: string }): React.JSX.Element {
   return (
     <AssistantBubble>
-      <View className="h-[22px] flex-row items-center gap-1.5 px-0.5">
+      <View className="min-h-[22px] flex-row items-center gap-1.5 px-0.5">
+        {activity !== undefined ? (
+          <>
+            <Icon name="link" size={12} />
+            <Text className="mr-1 text-footnote text-neutral-600 dark:text-neutral-300">
+              {activity}
+            </Text>
+          </>
+        ) : null}
         {[0, 1, 2].map((i) => (
           <Dot key={i} index={i} />
         ))}
