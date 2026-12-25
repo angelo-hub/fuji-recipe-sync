@@ -273,6 +273,9 @@ describe('what a lookup may send', () => {
     expect(topicAllowed('aerochrome', "aerochrome's colours")).toBe(true)
     expect(topicAllowed('Summer Beach recipe Classic Chrome', 'aerochrome look')).toBe(false)
     expect(topicAllowed('film', 'aerochrome look')).toBe(false)
+    expect(topicAllowed('Aerochrome 秘密の旅行', 'an aerochrome look')).toBe(false)
+    expect(topicAllowed('Aerochrome 🎂', 'an aerochrome look')).toBe(false)
+    expect(topicAllowed('フジカラー', 'フジカラー みたいに')).toBe(true)
   })
 
   it('refuses a topic from the context and tells the model why', async () => {
@@ -302,5 +305,27 @@ describe('what a lookup may send', () => {
       onLookupDone: () => events.push('done'),
     })
     expect(events).toEqual(['start natura 1600', 'done'])
+  })
+})
+
+describe('stocks against recipes the camera cannot use', () => {
+  it('keeps the sketch when your same-named recipe does not suit the camera', () => {
+    const reala: Recipe = { name: 'Ektar 100', film: 'Reala Ace' }
+    const xt4 = cameraByModel('X-T4')!
+    const req = {
+      request: 'ektar 100',
+      references: [{ id: 'lib-9', recipe: reala }],
+      camera: xt4,
+      taken: ['Ektar 100'],
+    }
+    expect(studioContext(req).refs[0]).toEqual({
+      recipe: stockSketch(
+        STOCKS.find((s) => s.name === 'Kodak Ektar 100')!,
+        xt4,
+      ),
+    })
+    const p = studioByRules(req)
+    expect(p.recipe.film).toBe('Velvia')
+    expect(p.basedOnId).toBeUndefined()
   })
 })

@@ -574,7 +574,10 @@ const NOT_A_NAME = new Set(
     'with for of to and but or at on in shot shoot shooting push pushed pull pulled iso asa speed ' +
     'set use try old classic vintage expired real analog analogue color colour black white mono ' +
     'slide negative positive cinema motion movie instant b&w bw kodak fuji fujifilm ilford agfa ' +
-    'film stock under over about around than compare vs versus between'
+    'film stock under over about around than compare vs versus between ' +
+    // Settings that come with a number: "white balance 3200", "exposure +1".
+    'balance wb kelvin temperature temp exposure ev shutter aperture sharpness highlight ' +
+    'highlights shadow shadows tone tones clarity grain noise nr dr dynamic range'
   ).split(' '),
 )
 

@@ -476,7 +476,8 @@ const LOOKUP_WORDS = new Set(
   ).split(' '),
 )
 
-const words = (s: string): string[] => s.toLowerCase().match(/[a-z0-9]+/g) ?? []
+/** Words in any script; punctuation and spaces separate them. */
+const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
 
 /**
  * Whether a lookup topic is made of the user's words: every word in it is in
@@ -487,6 +488,8 @@ export function topicAllowed(topic: string, request: string): boolean {
   const said = words(request)
   const asked = words(topic)
   if (asked.length === 0) return false
+  // Nothing but words and plain separators: no symbols or emoji the word check can't see.
+  if (/[^\p{L}\p{M}\p{N}\s\-'’.,&()]/u.test(topic)) return false
   if (!asked.some((w) => !LOOKUP_WORDS.has(w))) return false // "film" alone says nothing
   return asked.every((w) => LOOKUP_WORDS.has(w) || said.some((s) => s === w || s.startsWith(w)))
 }

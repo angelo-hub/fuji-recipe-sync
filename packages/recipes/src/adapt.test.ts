@@ -69,6 +69,9 @@ describe('adapting a recipe to the camera', () => {
       'convert it for my X100V',
       'port this to X-Trans IV',
       'is this compatible?',
+      'adapt this',
+      'Convert it.',
+      'please port this recipe',
     ])
       expect(ADAPT_REQUEST.test(t)).toBe(true)
     for (const t of ['a bit warmer', 'convert it to black and white', 'adapt the tones'])
@@ -91,6 +94,8 @@ describe('films the knowledge base lacks', () => {
     expect(unknownFilmIn('kodachrome please')).toBeUndefined()
     expect(unknownFilmIn('shoot at 400')).toBeUndefined()
     expect(unknownFilmIn('set ISO 400')).toBeUndefined()
+    expect(unknownFilmIn('white balance 3200')).toBeUndefined()
+    expect(unknownFilmIn('exposure 100 and highlights 200')).toBeUndefined()
     expect(unknownFilmIn('the old film look')).toBeUndefined()
     expect(unknownFilmIn('warmer and monochrome')).toBeUndefined()
     expect(unknownFilmIn('a bit warmer')).toBeUndefined()

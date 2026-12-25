@@ -54,7 +54,13 @@ export function commitVersion(
   const last = out[out.length - 1]
   // A save that changes nothing adds nothing, except a restore: restoring an
   // older version equal to the current one is still recorded, as promised.
-  if (last !== undefined && meta.author !== 'restore' && same(last.recipe, recipe)) return out
+  if (
+    last !== undefined &&
+    meta.author !== 'restore' &&
+    same(last.recipe, recipe) &&
+    last.adaptedFor === meta.adaptedFor
+  )
+    return out
   out.push({
     id: meta.id,
     at: meta.at,

@@ -179,6 +179,8 @@ const CAMERA_WORDS = String.raw`(camera|body|sensor|generation|x-?trans|x-?[a-z]
 export const ADAPT_REQUEST = new RegExp(
   String.raw`\b(adapt|conform|convert|port|translate)\b.*\b(for|to|on)\s+(my|the|this|an?)?\s*${CAMERA_WORDS}` +
     String.raw`|\b(work|fit)s?\s+(on|with|for)\s+(my|the|this|an?)?\s*${CAMERA_WORDS}` +
-    String.raw`|\bcompatib`,
+    String.raw`|\bcompatib` +
+    // The whole request is just "adapt this" / "convert it": the recipe page's meaning.
+    String.raw`|^\s*(please\s+)?(adapt|convert|port)\s+(it|this)(\s+recipe)?(\s+please)?\s*[.!?]*\s*$`,
   'i',
 )

@@ -216,14 +216,14 @@ export interface StudioRequest {
  * notes leave the starting points out, since the references carry them.
  */
 export function studioContext(req: StudioRequest): { refs: Reference[]; notes: string[] } {
-  // A recipe of the same name (yours or a starter) stands in for the stock's sketch,
-  // so a base name always means one recipe.
-  const have = new Set(req.references.map((r) => key(r.recipe.name)))
+  // A recipe of the same name that is being sent (so it suits the camera)
+  // stands in for the stock's sketch, so a base name always means one recipe.
+  const picked = pickReferences(req.request, req.references, req.camera)
+  const sent = new Set(picked.map((r) => key(r.recipe.name)))
   const stockRefs = stocksIn(req.request)
     .slice(0, 2)
     .map((s) => ({ recipe: stockSketch(s, req.camera) }))
-    .filter((r) => !have.has(key(r.recipe.name)))
-  const picked = pickReferences(req.request, req.references, req.camera)
+    .filter((r) => !sent.has(key(r.recipe.name)))
   const refs = [...stockRefs, ...picked].slice(0, STUDIO_REFERENCES)
   const { lines } = knowledgeFor(req.request, req.camera, {
     ...(req.draft !== undefined ? { film: req.draft.film } : {}),
@@ -315,7 +315,10 @@ export function studioByRules(req: StudioRequest): StudioProposal {
   const sketch = stock !== undefined ? stockSketch(stock, req.camera) : undefined
   const ref: Reference | undefined =
     sketch !== undefined
-      ? (req.references.find((r) => key(r.recipe.name) === key(sketch.name)) ?? { recipe: sketch })
+      ? (req.references.find(
+          (r) =>
+            key(r.recipe.name) === key(sketch.name) && req.camera.films.includes(r.recipe.film),
+        ) ?? { recipe: sketch })
       : req.draft === undefined
         ? pickReferences(req.request, req.references, req.camera, 1)[0]
         : undefined

@@ -111,7 +111,7 @@ export default function AssistantScreen(): React.JSX.Element {
     useLibrary.getState().update(item.id, m.proposal.recipe, {
       author: 'assistant',
       note: m.text,
-      ...(m.proposal.adaptedFor !== undefined ? { adaptedFor: m.proposal.adaptedFor } : {}),
+      adaptedFor: m.proposal.adaptedFor ?? m.baseAdaptedFor ?? null,
     })
     settle(m, 'applied')
     haptic('success')
@@ -122,7 +122,7 @@ export default function AssistantScreen(): React.JSX.Element {
     const newId = useLibrary.getState().fork(item.id, m.proposal.recipe, {
       author: 'assistant',
       note: m.text,
-      ...(m.proposal.adaptedFor !== undefined ? { adaptedFor: m.proposal.adaptedFor } : {}),
+      adaptedFor: m.proposal.adaptedFor ?? m.baseAdaptedFor ?? null,
     })
     if (newId === null) {
       showToast('The library is full (32 recipes)', 'error')

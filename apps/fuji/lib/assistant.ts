@@ -42,6 +42,8 @@ export interface ChatMessage {
   proposal?: AgentProposal
   /** The recipe the proposal was made from, to tell when it has gone out of date. */
   base?: Recipe
+  /** That recipe's adaptation marker, so a fork of a stale proposal carries the right one. */
+  baseAdaptedFor?: string
   /** In the studio: the new recipe written with this message. */
   draft?: StudioProposal
   /** What became of the proposal or draft. */
@@ -223,6 +225,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
       if (text === '' || get().busy) return
       const history = turns(get().chats[recipeId] ?? [])
       const epoch = epochOf(recipeId)
+      const baseMarker = useLibrary.getState().items.find((i) => i.id === recipeId)?.adaptedFor
       append(recipeId, { id: msgId(), role: 'user', text })
       const token = start(recipeId)
       try {
@@ -246,6 +249,9 @@ export const useAssistant = create<AssistantState>((set, get) => {
           text: proposal.reply,
           ...(proposal.sources !== undefined ? { sources: proposal.sources } : {}),
           ...(proposal.changes.length > 0 ? { proposal, base: recipe } : {}),
+          ...(proposal.changes.length > 0 && baseMarker !== undefined
+            ? { baseAdaptedFor: baseMarker }
+            : {}),
         })
       } catch (e) {
         answer(recipeId, epoch, {
