@@ -210,25 +210,52 @@ const key = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '')
  * draft had. A small model tends to answer with the grain the draft already has.
  */
 function moreGrainIfAsked(draft: Recipe, recipe: Recipe, request: string): Recipe {
-  if (!/\b(add|more|stronger|heavier|extra)\b.*\bgrain|\bgrain(y|ier)\b/i.test(request))
-    return recipe
-  if (/\b(less|no|remove|without|off|weaker|lighter)\b/i.test(request)) return recipe
+  if (!asksForMoreGrain(request)) return recipe
   const before = GRAINS.indexOf(draft.grain ?? 'off')
   if (GRAINS.indexOf(recipe.grain ?? 'off') > before) return recipe
   return { ...recipe, grain: GRAINS[Math.min(GRAINS.length - 1, before + 1)] }
 }
 
-/** Words that ask for another recipe rather than a change to the draft. */
-const WANTS_NEW =
-  /\b(new|another|different|other|instead|start(ing)? (over|again|fresh)|from scratch|based on)\b/i
+/** Where one part of a request ends: "less contrast and more grain" is two. */
+const CLAUSE = /[,;.!?]|\b(?:and|but|then|also|while|with)\b/i
+const MORE = /\b(add|more|stronger|heavier|extra|bump|increase|boost)\b|\bgrain(y|ier)\b/i
+const NOT_MORE =
+  /\b(not|no|don'?t|never|without|less|remove|off|weaker|lighter|reduce|keep|same|unchanged|leave)\b/i
+
+/**
+ * Whether a request asks for more grain: a part of it about grain asks for
+ * more and doesn't negate it. "more contrast, keep grain unchanged" and "do not
+ * add grain" don't; "less contrast and more grain" does.
+ */
+export function asksForMoreGrain(request: string): boolean {
+  return request
+    .split(CLAUSE)
+    .some((part) => /\bgrain/i.test(part) && MORE.test(part) && !NOT_MORE.test(part))
+}
+
+/**
+ * Phrases that ask for another recipe. A bare "different" or "new" isn't one:
+ * "use a different white balance" is a change to the draft.
+ */
+const NEW_RECIPE =
+  /\b(start(ing)? (over|again|fresh)|from scratch|something else|try another|another one|based on|(new|different|another|other|fresh) (recipe|one|look|style|idea))\b/i
 
 /**
  * Whether a follow-up asks for a different recipe: it says so, or names the
  * recipe to start from. "add film grain" or "warmer" is a change to the draft.
  */
 export function asksForNewRecipe(request: string, base?: string): boolean {
-  if (WANTS_NEW.test(request)) return true
+  if (NEW_RECIPE.test(request)) return true
   if (base === undefined) return false
+  // A film stock the request names, by any of its aliases: "use Tri-X" names
+  // the "Tri-X 400" sketch, whose words are too short for the check below.
+  const b = key(base)
+  if (
+    stocksIn(request).some(
+      (s) => key(s.sketch.name) === b || key(s.name) === b || s.test.test(base),
+    )
+  )
+    return true
   // Any distinctive word of the base's name: "like Portra" names "Portra 400".
   const asked = new Set(tokens(request))
   return tokens(base).some((w) => w.length >= 4 && asked.has(w))
@@ -310,10 +337,14 @@ export function readStudioReply(
   let basedOnId: string | undefined
   const baseName = typeof o.base === 'string' ? o.base.trim() : ''
   const blank = baseName === '' || /^(null|none|blank|scratch)$/i.test(baseName)
+  const namedRef = refs.find((r) => key(r.recipe.name) === key(baseName))
   // The model often names the draft itself ("Subtle Acros") rather than "draft".
+  // A reference of the same name wins only when the user asked to start over.
   const isDraft =
     /^(the )?(current )?draft$/i.test(baseName) ||
-    (draft !== undefined && key(baseName) === key(draft.name))
+    (draft !== undefined &&
+      key(baseName) === key(draft.name) &&
+      !(namedRef !== undefined && NEW_RECIPE.test(request)))
   // A small model often answers a tweak ("add film grain") with a reference
   // that has the setting, or a blank start, and loses the draft. Unless the
   // user asked for another recipe, apply the settings to the draft.
@@ -327,7 +358,7 @@ export function readStudioReply(
     if (draft === undefined) throw new Error('there is no draft yet; pick a reference or null')
     start = draft
   } else {
-    const ref = refs.find((r) => key(r.recipe.name) === key(baseName))
+    const ref = namedRef
     if (ref === undefined)
       throw new Error(`"${baseName}" is not one of the reference recipes; use its exact name`)
     start = ref.recipe

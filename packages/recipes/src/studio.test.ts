@@ -7,6 +7,7 @@ import { STARTER_RECIPES } from './starters.ts'
 import {
   briefJson,
   pickReferences,
+  asksForMoreGrain,
   asksForNewRecipe,
   readStudioReply,
   runStudio,
@@ -265,10 +266,76 @@ describe('refining a draft', () => {
     expect(p.recipe.grain).toBe('weak-small')
   })
 
+  it('adds grain only for a part of the request that asks for it', () => {
+    // From review: grain must not change for these.
+    expect(asksForMoreGrain('more contrast, keep grain unchanged')).toBe(false)
+    expect(asksForMoreGrain('make it warmer, but do not add grain')).toBe(false)
+    expect(asksForMoreGrain('less grain')).toBe(false)
+    // And must step up for these.
+    expect(asksForMoreGrain('less contrast and more grain')).toBe(true)
+    expect(asksForMoreGrain('add grain, no color cast')).toBe(true)
+    expect(asksForMoreGrain('add some film grain?')).toBe(true)
+    expect(asksForMoreGrain('make it grainier')).toBe(true)
+
+    const p = readStudioReply(
+      '{"reply":"Deeper shadows.","base":"draft","set":{"shadow":1}}',
+      refs,
+      draft,
+      xm5,
+      taken,
+      'more contrast, keep grain unchanged',
+    )
+    expect(p.recipe.grain ?? 'off').toBe('off')
+  })
+
+  it('keeps the draft for a tweak that says "different"', () => {
+    const p = readStudioReply(
+      '{"reply":"Shade.","base":"Street Acros","set":{"wb":"shade"}}',
+      refs,
+      draft,
+      xm5,
+      taken,
+      'use a different white balance',
+    )
+    expect(p.recipe).toMatchObject({ name: 'Summer Fade', film: 'Classic Chrome', wb: 'shade' })
+  })
+
+  it('switches to a film stock named by a short alias', () => {
+    const req = { request: 'use Tri-X', references: refs, draft, camera: xm5, taken }
+    const { refs: sent } = studioContext(req)
+    const trix = sent.find((r) => /tri-?x/i.test(r.recipe.name))
+    expect(trix).toBeDefined()
+    const p = readStudioReply(
+      `{"reply":"Tri-X.","base":"${trix!.recipe.name}","set":{}}`,
+      sent,
+      draft,
+      xm5,
+      taken,
+      req.request,
+    )
+    expect(p.basedOn).toBe(trix!.recipe.name)
+    expect(p.recipe.film).toBe(trix!.recipe.film)
+  })
+
+  it('lets a restart pick a reference that shares the draft name', () => {
+    const named = { ...draft, name: 'Street Acros' }
+    const answer = '{"reply":"Again.","base":"Street Acros","set":{}}'
+    expect(readStudioReply(answer, refs, named, xm5, taken, 'add grain').recipe.film).toBe(
+      'Classic Chrome',
+    )
+    const p = readStudioReply(answer, refs, named, xm5, taken, 'start over from Street Acros')
+    expect(p.basedOn).toBe('Street Acros')
+    expect(p.recipe.film).toBe('Acros')
+  })
+
   it('tells a tweak from a request for another recipe', () => {
     expect(asksForNewRecipe('add film grain')).toBe(false)
     expect(asksForNewRecipe('warmer and less contrast')).toBe(false)
     expect(asksForNewRecipe('try a different one')).toBe(true)
+    expect(asksForNewRecipe('use a different white balance')).toBe(false)
+    expect(asksForNewRecipe('a new look please')).toBe(true)
+    expect(asksForNewRecipe('use Tri-X', 'Tri-X 400')).toBe(true)
+    expect(asksForNewRecipe('use HP5', 'HP5 Plus')).toBe(true)
     expect(asksForNewRecipe("I'd like more grain", 'Street Acros')).toBe(false)
     expect(asksForNewRecipe('use street acros', 'Street Acros')).toBe(true)
     expect(asksForNewRecipe('more like portra', 'Portra 400')).toBe(true)
