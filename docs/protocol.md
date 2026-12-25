@@ -1,3 +1,8 @@
+---
+title: Fuji Link protocol
+nav_order: 7
+---
+
 # Fuji Link protocol (app ⇄ ESP32 remote)
 
 The ESP32 remote (`fujifilm-recipe-editor` firmware) advertises a Bluetooth LE
