@@ -23,9 +23,10 @@ apply plugin: 'org.jetbrains.kotlin.android'
 apply from: '../nitrogen/generated/android/NitroFujiLink+autolinking.gradle'
 apply from: "./fix-prefab.gradle"
 
-if (isNewArchitectureEnabled()) {
-  apply plugin: "com.facebook.react"
-}
+// No com.facebook.react plugin: Nitro generates this module's bridge, and the
+// plugin would run React Native's codegen here too. Its copy of React Native's
+// view manager classes then clashes with the app's when the release dex files
+// are merged ("Type com.facebook.react.viewmanagers... is defined multiple times").
 
 def getExtOrDefault(name) {
   return rootProject.ext.has(name) ? rootProject.ext.get(name) : project.properties["NitroFujiLink_" + name]
@@ -112,16 +113,6 @@ android {
     targetCompatibility JavaVersion.VERSION_17
   }
 
-  sourceSets {
-    main {
-      if (isNewArchitectureEnabled()) {
-        java.srcDirs += [
-          // React Codegen files
-          "${project.buildDir}/generated/source/codegen/java"
-        ]
-      }
-    }
-  }
 }
 
 repositories {

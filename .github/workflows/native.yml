@@ -1,0 +1,239 @@
+# Native builds of the app: an Android App Bundle + APK on Linux and an iOS
+# .xcarchive on macOS (the only job that needs a Mac). Both are uploaded as
+# workflow artifacts; nothing is signed for a store or published yet.
+#
+# The native projects are not committed (expo prebuild generates them), so each
+# job prebuilds first. What makes the reruns fast:
+#  - pnpm store (setup-node), Gradle caches + build cache (setup-gradle), the
+#    Android NDK/CMake the build downloads, CocoaPods downloads and Pods/
+#  - ccache for the C++ in both builds (React Native, Hermes glue, the Nitro
+#    modules); React Native itself comes precompiled on iOS
+#  - caches are written only from main, so PRs read them without filling the
+#    repo's 10 GB with per-branch copies
+name: Native builds
+
+on:
+  pull_request:
+    paths: &native-paths
+      - 'apps/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.npmrc'
+      - '.tool-versions'
+      - '.github/workflows/native.yml'
+  push:
+    branches: [main]
+    paths: *native-paths
+  workflow_dispatch:
+  # So a release workflow can build the same artifacts once publishing is added.
+  workflow_call:
+
+concurrency:
+  group: native-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # app.config.ts reads these: the store build number (versionCode /
+  # CFBundleVersion) climbs with every run. The version comes from app.json.
+  APP_BUILD_NUMBER: ${{ github.run_number }}
+  SAVE_CACHE: ${{ github.event_name != 'pull_request' }}
+  EXPO_NO_TELEMETRY: 1
+  CI: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/fuji
+    env:
+      # The CMake builds (Nitro modules, RN's C++) go through ccache.
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: true
+      CCACHE_SLOPPINESS: file_macro,time_macros,include_file_mtime,include_file_ctime
+      # x86 (32-bit) only matters for old emulators; the other three cover
+      # every phone plus x86_64 emulators.
+      ABIS: armeabi-v7a,arm64-v8a,x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .tool-versions
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ env.SAVE_CACHE != 'true' }}
+      # AGP downloads the NDK and CMake that React Native pins (~1 GB) when
+      # the runner image lacks them.
+      - name: Restore Android NDK and CMake
+        id: ndk
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/ndk
+            ${{ env.ANDROID_HOME }}/cmake
+          key: android-sdk-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: android-sdk-
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: android
+          max-size: 1G
+          save: ${{ env.SAVE_CACHE == 'true' }}
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm expo prebuild --platform android --no-install
+      - name: Tune Gradle for CI
+        # Appended keys override the template's (last one wins). The file has
+        # no trailing newline, hence the leading empty echo.
+        run: |
+          {
+            echo
+            echo 'org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError'
+            echo 'org.gradle.caching=true'
+            echo 'org.gradle.parallel=true'
+          } >> android/gradle.properties
+      - name: Build AAB and APK
+        working-directory: apps/fuji/android
+        run: ./gradlew :app:bundleRelease :app:assembleRelease -PreactNativeArchitectures="$ABIS" --build-cache
+      - name: Save Android NDK and CMake
+        uses: actions/cache/save@v4
+        if: env.SAVE_CACHE == 'true' && steps.ndk.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/ndk
+            ${{ env.ANDROID_HOME }}/cmake
+          key: ${{ steps.ndk.outputs.cache-primary-key }}
+      - run: ccache --show-stats
+        if: always()
+
+      - name: Name the artifacts
+        id: out
+        run: |
+          version=$(node -p "require('./app.json').expo.version")
+          name="fuji-recipes-${version}-${APP_BUILD_NUMBER}"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp android/app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/out/$name.aab"
+          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/$name.apk"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.out.outputs.name }}-android
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          # .aab/.apk are already zip files.
+          compression-level: 0
+          retention-days: 30
+
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/fuji
+    env:
+      # The generated Podfile turns on React Native's ccache wrappers with this.
+      USE_CCACHE: 1
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: true
+      CCACHE_SLOPPINESS: clang_index_store,file_macro,time_macros,include_file_mtime,include_file_ctime,modules,pch_defines
+      CCACHE_DEPEND: true
+      COCOAPODS_DISABLE_STATS: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .tool-versions
+          cache: pnpm
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ios
+          max-size: 1G
+          save: ${{ env.SAVE_CACHE == 'true' }}
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm expo prebuild --platform ios --no-install
+
+      # Pods depend on the JS packages (autolinking), the Nitro podspecs and
+      # the Expo config; any change there gives a new key, and the nearest
+      # older copy is restored so pod install only fetches what changed.
+      - name: Restore CocoaPods
+        id: pods
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            apps/fuji/ios/Pods
+            apps/fuji/ios/Podfile.lock
+            ~/Library/Caches/CocoaPods
+          key: pods-${{ hashFiles('pnpm-lock.yaml', 'packages/*/*.podspec', 'apps/fuji/app.config.ts', 'apps/fuji/plugins/**') }}
+          restore-keys: pods-
+      - run: pod install
+        working-directory: apps/fuji/ios
+      - name: Save CocoaPods
+        uses: actions/cache/save@v4
+        if: env.SAVE_CACHE == 'true' && steps.pods.outputs.cache-hit != 'true'
+        with:
+          path: |
+            apps/fuji/ios/Pods
+            apps/fuji/ios/Podfile.lock
+            ~/Library/Caches/CocoaPods
+          key: ${{ steps.pods.outputs.cache-primary-key }}
+
+      - name: Archive (unsigned)
+        working-directory: apps/fuji/ios
+        run: |
+          set -o pipefail
+          xcodebuild archive -quiet \
+            -workspace FujiRecipes.xcworkspace \
+            -scheme FujiRecipes \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/FujiRecipes.xcarchive" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"
+          test -d "$RUNNER_TEMP/FujiRecipes.xcarchive/Products/Applications/FujiRecipes.app"
+      - run: ccache --show-stats
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log
+
+      - name: Zip the archive
+        id: out
+        run: |
+          version=$(node -p "require('./app.json').expo.version")
+          name="fuji-recipes-${version}-${APP_BUILD_NUMBER}"
+          mkdir -p "$RUNNER_TEMP/out"
+          # ditto keeps the bundle's symlinks and metadata intact.
+          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/FujiRecipes.xcarchive" "$RUNNER_TEMP/out/$name.xcarchive.zip"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.out.outputs.name }}-ios
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

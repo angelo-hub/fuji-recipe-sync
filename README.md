@@ -103,6 +103,21 @@ pnpm expo run:android --device
 
 Bluetooth does not work in the iOS Simulator or the Android emulator; use real devices.
 
+## CI builds
+
+`.github/workflows/native.yml` builds the app on every push to main and on
+pull requests that touch the app, the packages or the lockfile (or by hand
+from the Actions tab). Android builds on Linux, and only iOS uses a macOS
+runner. Each run uploads these artifacts, kept for 30 days:
+
+- `fuji-recipes-<version>-<run>-android`: `.aab` and `.apk` (release build,
+  signed with the template's debug key, so not ready for a store)
+- `fuji-recipes-<version>-<run>-ios`: an unsigned `.xcarchive`, zipped; sign
+  and export it with `xcodebuild -exportArchive` once publishing is set up
+
+The run number becomes the build number (`APP_BUILD_NUMBER`). Caches (pnpm,
+Gradle, NDK, CocoaPods, ccache) are written from main only; PRs read them.
+
 ## Checks and hooks
 
 ```sh
