@@ -39,6 +39,8 @@ interface MatchScanState {
   start: () => Promise<void>
   cancel: () => void
   toggle: (assetId: string) => void
+  /** Ticks or unticks several photos at once (a whole group, or everything). */
+  setSelected: (assetIds: string[], on: boolean) => void
   /** Tags the ticked photos; returns how many were added. */
   tag: () => number
   /**
@@ -135,6 +137,15 @@ const createStore = (): UseBoundStore<StoreApi<MatchScanState>> =>
         const selected = new Set(s.selected)
         if (selected.has(assetId)) selected.delete(assetId)
         else selected.add(assetId)
+        return { selected }
+      }),
+    setSelected: (assetIds, on) =>
+      set((s) => {
+        const selected = new Set(s.selected)
+        for (const id of assetIds) {
+          if (on) selected.add(id)
+          else selected.delete(id)
+        }
         return { selected }
       }),
     tag: () => {

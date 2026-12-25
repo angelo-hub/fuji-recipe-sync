@@ -10,6 +10,7 @@ import type { LibraryItem } from '@/lib/library'
 import { looksOf, useMatchScan } from '@/lib/matchScan'
 import { usePhotos } from '@/lib/photos'
 import type { ScannedPhoto } from '@/lib/scan'
+import { useThemeColors } from '@/lib/theme'
 import { showToast } from '@/lib/toast'
 import { Button } from '@/ui/Button'
 import { Card } from '@/ui/Card'
@@ -68,34 +69,44 @@ function PhotoTile({
       accessibilityRole="checkbox"
       accessibilityState={{ checked: selected, disabled: tagged }}
       accessibilityLabel={[s.filename, ...diffs].join(', ')}
-      style={{ width: '33.333%', aspectRatio: 1, padding: 1 }}
+      style={{ width: '33.333%', aspectRatio: 1, padding: 1.5 }}
     >
       <Image
         source={{ uri: s.photo.uri }}
-        style={{ flex: 1, borderRadius: 6, opacity: tagged ? 0.45 : 1 }}
+        style={{ flex: 1, borderRadius: 8, opacity: tagged ? 0.4 : 1 }}
         contentFit="cover"
         recyclingKey={s.photo.assetId}
       />
+      {selected ? (
+        <View
+          pointerEvents="none"
+          className="absolute inset-[1.5px] rounded-lg border-[3px] border-accent-500"
+        />
+      ) : null}
       {diffs.length > 0 ? (
-        <View className="absolute bottom-1 left-1 right-1 gap-0.5 rounded-md bg-black/55 px-1.5 py-0.5">
-          {diffs.map((d) => (
-            <Text key={d} className="text-caption font-semibold text-orange-300" numberOfLines={1}>
-              {d}
+        // One line: the first difference, and how many more. All of them are in the label.
+        <View className="absolute bottom-2 left-2 max-w-[75%] flex-row items-center rounded-full bg-black/60 px-2 py-0.5">
+          <Text className="shrink text-caption font-semibold text-orange-300" numberOfLines={1}>
+            {diffs[0]}
+          </Text>
+          {diffs.length > 1 ? (
+            <Text className="ml-1 text-caption font-semibold text-white/80">
+              +{diffs.length - 1}
             </Text>
-          ))}
+          ) : null}
         </View>
       ) : null}
-      <View className="absolute right-2 top-2">
+      <View className="absolute right-2 top-2" pointerEvents="none">
         {tagged ? (
-          <View className="rounded-full bg-black/55 px-1.5 py-0.5">
+          <View className="rounded-full bg-black/60 px-2 py-0.5">
             <Text className="text-caption font-semibold text-white">Tagged</Text>
           </View>
-        ) : (
-          <View
-            className={`h-6 w-6 items-center justify-center rounded-full border-2 border-white ${selected ? 'bg-accent-500' : 'bg-black/25'}`}
-          >
-            {selected ? <Icon name="check" size={14} color="#ffffff" weight="bold" /> : null}
+        ) : selected ? (
+          <View className="h-6 w-6 items-center justify-center rounded-full bg-accent-500">
+            <Icon name="check" size={16} color="#ffffff" weight="bold" />
           </View>
+        ) : (
+          <View className="h-6 w-6 rounded-full border-[1.5px] border-white/90 bg-black/20" />
         )}
       </View>
     </Pressable>
@@ -169,10 +180,12 @@ function LookCard({
 export default function MatchPhotos(): React.JSX.Element {
   const router = useRouter()
   const insets = useSafeAreaInsets()
+  const { tint } = useThemeColors()
   const tagged = usePhotos((s) => s.photos)
   const { phase, days, allPhotos, scanned, total, matched, unmatched, result, selected } =
     useMatchScan()
-  const { setDays, setAllPhotos, start, cancel, toggle, tag, saveLook } = useMatchScan.getState()
+  const { setDays, setAllPhotos, start, cancel, toggle, setSelected, tag, saveLook } =
+    useMatchScan.getState()
   const looks = useMemo(() => looksOf(unmatched), [unmatched])
 
   const taggedAssets = useMemo(
@@ -217,13 +230,21 @@ export default function MatchPhotos(): React.JSX.Element {
           </View>
           {scanning ? (
             <View className="gap-2">
-              <View className="flex-row items-baseline justify-between">
-                <Text className="text-subhead font-semibold text-neutral-900 dark:text-neutral-100">
+              <View className="gap-0.5">
+                <Text
+                  className="text-subhead font-semibold text-neutral-900 dark:text-neutral-100"
+                  style={{ fontVariant: ['tabular-nums'] }}
+                  numberOfLines={1}
+                >
                   {total > 0
                     ? `Reading ${scanned} of ${total}${allPhotos ? '' : ' Fujifilm photos'}`
                     : 'Looking for photos…'}
                 </Text>
-                <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
+                <Text
+                  className="text-footnote text-neutral-500 dark:text-neutral-400"
+                  style={{ fontVariant: ['tabular-nums'] }}
+                  numberOfLines={1}
+                >
                   {matched.length} {matched.length === 1 ? 'match' : 'matches'} · {looks.length} new{' '}
                   {looks.length === 1 ? 'look' : 'looks'}
                 </Text>
@@ -296,6 +317,9 @@ export default function MatchPhotos(): React.JSX.Element {
 
         {groups.map((g) => {
           const exact = g.photos.filter((s) => s.candidates[0]!.match.kind === 'exact').length
+          const open = g.photos.map((s) => s.photo.assetId).filter((id) => !taggedAssets.has(id))
+          const picked = open.filter((id) => selected.has(id)).length
+          const all = open.length > 0 && picked === open.length
           return (
             <Card key={g.item.id} padded={false}>
               <View className="flex-row items-center gap-3 px-4 py-3">
@@ -307,8 +331,24 @@ export default function MatchPhotos(): React.JSX.Element {
                   <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
                     {exact} exact
                     {g.photos.length > exact ? ` · ${g.photos.length - exact} close` : ''}
+                    {picked > 0 ? ` · ${picked} selected` : ''}
                   </Text>
                 </View>
+                {open.length > 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      haptic('select')
+                      setSelected(open, !all)
+                    }}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    className="rounded-full bg-fill px-3 py-1.5 active:opacity-70 dark:bg-fill-dark"
+                  >
+                    <Text className="text-subhead font-semibold" style={{ color: tint }}>
+                      {all ? 'Clear' : 'Select all'}
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
               <View className="flex-row flex-wrap px-1 pb-1">
                 {g.photos.map((s) => (
@@ -351,12 +391,35 @@ export default function MatchPhotos(): React.JSX.Element {
           className="absolute bottom-0 left-0 right-0 border-t border-sep bg-canvas px-4 pt-3 dark:border-sep-dark dark:bg-canvas-dark"
           style={{ paddingBottom: insets.bottom + 8 }}
         >
-          <Button
-            title={selected.size === 1 ? 'Tag 1 photo' : `Tag ${selected.size} photos`}
-            disabled={selected.size === 0}
-            fullWidth
-            onPress={confirm}
-          />
+          <View className="flex-row items-center gap-3">
+            <View className="flex-1">
+              <Text className="text-subhead font-semibold text-neutral-900 dark:text-neutral-100">
+                {selected.size === 0
+                  ? 'Nothing selected'
+                  : `${selected.size} ${selected.size === 1 ? 'photo' : 'photos'} selected`}
+              </Text>
+              {selected.size > 0 ? (
+                <Pressable
+                  onPress={() => setSelected([...selected], false)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                >
+                  <Text className="text-footnote font-semibold" style={{ color: tint }}>
+                    Clear selection
+                  </Text>
+                </Pressable>
+              ) : (
+                <Text className="text-footnote text-neutral-500 dark:text-neutral-400">
+                  Tap photos to choose them
+                </Text>
+              )}
+            </View>
+            <Button
+              title={selected.size > 0 ? `Tag ${selected.size}` : 'Tag'}
+              disabled={selected.size === 0}
+              onPress={confirm}
+            />
+          </View>
         </View>
       ) : null}
     </View>
