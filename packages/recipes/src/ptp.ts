@@ -70,6 +70,8 @@ export class PtpError extends Error {
   }
 }
 
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
 export function hex16(v: number): string {
   return `0x${v.toString(16).toUpperCase().padStart(4, '0')}`
 }
@@ -333,9 +335,26 @@ export async function readRawSlot(transact: PtpTransact): Promise<RawSlot> {
 }
 
 /**
+ * The camera couldn't be put back on the slot it started on. Carries what was
+ * read (per-slot errors included) and the read's own error, if there was one.
+ */
+export class SlotSelectionError extends PtpError {
+  constructor(
+    message: string,
+    code: number,
+    readonly contents: SlotContent[],
+    readonly cause?: unknown,
+  ) {
+    super(message, code)
+    this.name = 'SlotSelectionError'
+  }
+}
+
+/**
  * Reads custom slots as recipes. Selecting a slot is a property write, so this
  * puts the slot that was selected before back at the end. A slot that fails to
- * read comes back with its error; the others still read.
+ * read comes back with its error; the others still read. If the selection
+ * can't be put back, a SlotSelectionError carries what was read.
  */
 export async function readSlots(
   transact: PtpTransact,
@@ -344,6 +363,7 @@ export async function readSlots(
 ): Promise<SlotContent[]> {
   const before = await getU16(transact, FujiProp.Slot)
   const out: SlotContent[] = []
+  let failure: unknown
   try {
     for (const slot of slots) {
       let content: SlotContent
@@ -351,15 +371,23 @@ export async function readSlots(
         await selectSlot(transact, slot)
         content = decodeSlot(slot, await readRawSlot(transact))
       } catch (e) {
-        content = { slot, recipe: null, error: e instanceof Error ? e.message : String(e) }
+        content = { slot, recipe: null, error: errorText(e) }
       }
       out.push(content)
       onSlot?.(content)
     }
-  } finally {
-    // Whatever the last read did, the camera ends on the slot it started on.
-    await restoreSelection(transact, before)
+  } catch (e) {
+    failure = e // onSlot threw
   }
+  // Whatever the last read did, the camera ends on the slot it started on.
+  try {
+    await restoreSelection(transact, before)
+  } catch (e) {
+    const code = e instanceof PtpError ? e.code : PTP_OK
+    const message = failure === undefined ? errorText(e) : `${errorText(failure)}. ${errorText(e)}`
+    throw new SlotSelectionError(message, code, out, failure)
+  }
+  if (failure !== undefined) throw failure
   return out
 }
 
@@ -506,8 +534,6 @@ export function encodeBackup(raw: RawSlot): SlotStep[] {
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 /**
  * The write sequence shared by writeSlot and restoreSlot: back up, name, each

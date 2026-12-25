@@ -100,6 +100,10 @@ export default function DirectUsb(): React.JSX.Element {
   const [log, setLog] = useState<string[]>([])
   // Bumped by Disconnect and unmount, so a read that finishes late is dropped.
   const session = useRef(0)
+  // Slots whose last write failed: their backup is the slot as it was before
+  // the first attempt, and a retry must not replace it with the half-written one.
+  const failed = useRef(new Set<Slot>())
+  const lastState = useRef<CameraState>(usb.state)
 
   const note = useCallback((line: string): void => {
     setLog((l) => [...l.slice(-199), `${stamp()} ${line}`])
@@ -107,13 +111,23 @@ export default function DirectUsb(): React.JSX.Element {
 
   useEffect(() => {
     usb.setListener((s) => {
+      const was = lastState.current
+      lastState.current = s
       setState(s)
       setModel(usb.model)
       note(`state ${s}`)
+      // A ready camera that went away (unplugged, switched off) ends the
+      // session like Disconnect does, so late results from it are dropped.
+      if (was === 'ready' && s !== 'ready') {
+        session.current += 1
+        setWriting(null)
+        setBusy(false)
+      }
       if (s !== 'ready') {
         setProbe(null)
         setSlots([])
         setBackups({})
+        failed.current.clear()
       }
     })
     return () => {
@@ -129,6 +143,7 @@ export default function DirectUsb(): React.JSX.Element {
     usb.close()
     setBusy(false)
     setBackups({})
+    failed.current.clear()
   }
 
   const transact = logged(
@@ -192,6 +207,7 @@ export default function DirectUsb(): React.JSX.Element {
     const current = (): boolean => session.current === mine
     setWriting({ slot, name, step: '' })
     note(`${undo ? 'undo' : 'write'} C${slot} <- ${name}`)
+    let backedUp = false
     const onStep = (step: string): void => {
       if (current()) setWriting({ slot, name, step })
     }
@@ -200,9 +216,12 @@ export default function DirectUsb(): React.JSX.Element {
         ? await restoreSlot(transact, slot, what, onStep)
         : await writeSlot(transact, slot, what, onStep, (backup) => {
             // Kept before anything is written, so a failed write can be undone.
-            if (current() && backup.recipe !== null) setBackups((b) => ({ ...b, [slot]: backup }))
+            backedUp = true
+            if (current() && backup.recipe !== null && !failed.current.has(slot))
+              setBackups((b) => ({ ...b, [slot]: backup }))
           })
       if (!current()) return
+      failed.current.delete(slot)
       if (undo) setBackups(({ [slot]: _done, ...rest }) => rest)
       setSlots((all) => all.map((c) => (c.slot === slot ? { slot, recipe: result.written } : c)))
       // The probe card shows the selected slot's name.
@@ -215,6 +234,9 @@ export default function DirectUsb(): React.JSX.Element {
       showToast(undo ? `C${slot} is back to "${name}"` : `"${name}" is on C${slot}`, 'success')
     } catch (e) {
       if (!current()) return
+      // Once the slot was backed up the write may have changed it: the backup
+      // from before the first attempt stays for Undo and retries.
+      if (backedUp || undo) failed.current.add(slot)
       const message = e instanceof Error ? e.message : String(e)
       note(`write failed: ${message}`)
       // Part of the write may have landed: don't show the old recipe as the slot's contents.

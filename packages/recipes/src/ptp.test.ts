@@ -14,6 +14,7 @@ import {
   readSlots,
   restoreSlot,
   type SlotBackup,
+  SlotSelectionError,
   writeSlot,
   readU16,
 } from './ptp.ts'
@@ -388,13 +389,30 @@ describe('undo and selection', () => {
     const cam = camera(ORIGINAL, 3)
     cam.refuse.add(`${FujiProp.Slot}:3`)
     // Reading C1 and C2 leaves the camera on C2; selecting C3 back is refused, which is reported.
-    await expect(readSlots(cam.transact, [1, 2, 3])).rejects.toThrow(/put the camera back on C3/)
+    const err = await readSlots(cam.transact, [1, 2, 3]).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(SlotSelectionError)
+    expect((err as Error).message).toMatch(/put the camera back on C3/)
+    // What was read, the refused C3 included, still comes back.
+    const contents = (err as SlotSelectionError).contents
+    expect(contents.map((c) => c.slot)).toEqual([1, 2, 3])
+    expect(contents[2]!.error).toMatch(/refused/)
     expect(cam.selected()).toBe(2)
     // Once the camera takes it again, a read ends on the slot it started on.
     cam.refuse.clear()
     const out = await readSlots(cam.transact, [1, 3])
     expect(out).toHaveLength(2)
     expect(cam.selected()).toBe(2)
+  })
+
+  it('keeps a callback error alongside a failed restore', async () => {
+    const cam = camera(ORIGINAL, 3)
+    cam.refuse.add(`${FujiProp.Slot}:3`)
+    const err = await readSlots(cam.transact, [1], () => {
+      throw new Error('screen went away')
+    }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(SlotSelectionError)
+    expect((err as Error).message).toMatch(/screen went away\. Could not put the camera back on C3/)
+    expect((err as SlotSelectionError).cause).toBeInstanceOf(Error)
   })
 
   it('reports a write that worked but could not restore the selection', async () => {
