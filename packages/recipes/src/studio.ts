@@ -15,6 +15,7 @@ import {
 import type { CameraProfile } from './cameras.ts'
 import {
   CAMERA_NAME_MAX,
+  GRAINS,
   blankRecipe,
   isMono,
   normalize,
@@ -32,7 +33,9 @@ import { diffRecipes, uniqueName, type RecipeChange } from './versions.ts'
 // best, one compact line each. The model writes a recipe the way a person
 // would: it picks the closest reference as a starting point (or none) and says
 // what to change, which a small model does far more reliably than inventing all
-// fourteen settings. Follow-ups refine the current draft.
+// fourteen settings. Follow-ups refine the current draft: the prompt leads with
+// it, and an answer that wanders off to a reference or a blank start for a
+// plain tweak ("add film grain") is read as a change to the draft instead.
 
 /** A recipe the studio may start from: one of yours, or a starter you don't have. */
 export interface Reference {
@@ -57,6 +60,8 @@ export interface StudioProposal {
 
 /** References sent with a request. */
 export const STUDIO_REFERENCES = 10
+/** References sent while refining a draft: a few, for when the user asks for another recipe. */
+export const STUDIO_REFINE_REFERENCES = 4
 
 /** A recipe as a compact JSON line: neutral settings (0, off, auto) are left out. */
 export function briefJson(r: Recipe): string {
@@ -156,7 +161,10 @@ export function studioInstructions(camera: CameraProfile, opts: { lookup?: boole
     'Start from the reference closest to what the user wants and change what differs. Answer with ONE JSON object and nothing else:',
     '{"reply": "<one or two short sentences on the look>", "name": "<short new name>", "base": "<exact name of a reference, or \\"draft\\", or null>", "set": {<settings that differ from the base>}}',
     'Use "base": "draft" to change the current draft. Use null only to start from Provia with everything neutral, then set every setting you need.',
-    `The name must be new, at most ${CAMERA_NAME_MAX} characters. Settings missing from a reference are 0 or off.`,
+    `A new recipe's name must be new, at most ${CAMERA_NAME_MAX} characters. Settings missing from a reference are 0 or off.`,
+    '',
+    'When there is a current draft, the user is refining it. Answer with "base": "draft", leave "name" out, and set ONLY the settings they ask to change. Pick a reference or null only when they ask for a different or new recipe.',
+    'Grain from weakest to strongest: off, weak-small, strong-small, weak-large, strong-large. "Add" or "more" grain on a draft that already has some means the next one up.',
     '',
     ...settingsGuide(camera),
     '',
@@ -175,8 +183,17 @@ export function studioPrompt(
   history: readonly AgentTurn[],
   notes: readonly string[] = [],
 ): string {
-  const lines = ['Reference recipes:', ...refs.map((r) => briefJson(r.recipe))]
-  if (draft !== undefined) lines.push('', `Current draft: ${briefJson(draft)}`)
+  // A draft leads, so the model edits it rather than picking a reference that
+  // happens to have what was asked for.
+  const lines =
+    draft !== undefined
+      ? [
+          `Current draft (refine this): ${briefJson(draft)}`,
+          '',
+          'Other recipes, only if the user asks for a different one:',
+          ...refs.map((r) => briefJson(r.recipe)),
+        ]
+      : ['Reference recipes:', ...refs.map((r) => briefJson(r.recipe))]
   const recent = history.slice(-4)
   if (recent.length > 0) {
     lines.push('', 'Conversation so far:')
@@ -187,6 +204,62 @@ export function studioPrompt(
 }
 
 const key = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/**
+ * "Add grain" or "more grain" on a draft: at least one step stronger than the
+ * draft had. A small model tends to answer with the grain the draft already has.
+ */
+function moreGrainIfAsked(draft: Recipe, recipe: Recipe, request: string): Recipe {
+  if (!asksForMoreGrain(request)) return recipe
+  const before = GRAINS.indexOf(draft.grain ?? 'off')
+  if (GRAINS.indexOf(recipe.grain ?? 'off') > before) return recipe
+  return { ...recipe, grain: GRAINS[Math.min(GRAINS.length - 1, before + 1)] }
+}
+
+/** Where one part of a request ends: "less contrast and more grain" is two. */
+const CLAUSE = /[,;.!?]|\b(?:and|but|then|also|while|with)\b/i
+const MORE = /\b(add|more|stronger|heavier|extra|bump|increase|boost)\b|\bgrain(y|ier)\b/i
+const NOT_MORE =
+  /\b(not|no|don'?t|never|without|less|remove|off|weaker|lighter|reduce|keep|same|unchanged|leave)\b/i
+
+/**
+ * Whether a request asks for more grain: a part of it about grain asks for
+ * more and doesn't negate it. "more contrast, keep grain unchanged" and "do not
+ * add grain" don't; "less contrast and more grain" does.
+ */
+export function asksForMoreGrain(request: string): boolean {
+  return request
+    .split(CLAUSE)
+    .some((part) => /\bgrain/i.test(part) && MORE.test(part) && !NOT_MORE.test(part))
+}
+
+/**
+ * Phrases that ask for another recipe. A bare "different" or "new" isn't one:
+ * "use a different white balance" is a change to the draft.
+ */
+const NEW_RECIPE =
+  /\b(start(ing)? (over|again|fresh)|from scratch|something else|try another|another one|based on|(new|different|another|other|fresh) (recipe|one|look|style|idea))\b/i
+
+/**
+ * Whether a follow-up asks for a different recipe: it says so, or names the
+ * recipe to start from. "add film grain" or "warmer" is a change to the draft.
+ */
+export function asksForNewRecipe(request: string, base?: string): boolean {
+  if (NEW_RECIPE.test(request)) return true
+  if (base === undefined) return false
+  // A film stock the request names, by any of its aliases: "use Tri-X" names
+  // the "Tri-X 400" sketch, whose words are too short for the check below.
+  const b = key(base)
+  if (
+    stocksIn(request).some(
+      (s) => key(s.sketch.name) === b || key(s.name) === b || s.test.test(base),
+    )
+  )
+    return true
+  // Any distinctive word of the base's name: "like Portra" names "Portra 400".
+  const asked = new Set(tokens(request))
+  return tokens(base).some((w) => w.length >= 4 && asked.has(w))
+}
 
 /** A name that no recipe in `taken` shows the same on the camera; adds a number when needed. */
 function freshName(name: string, taken: readonly string[]): string {
@@ -233,7 +306,8 @@ export function studioContext(req: StudioRequest): { refs: Reference[]; notes: s
   )
   const standIns = picked.filter((r) => named.has(key(r.recipe.name)))
   const rest = picked.filter((r) => !named.has(key(r.recipe.name)))
-  const refs = [...stockRefs, ...standIns, ...rest].slice(0, STUDIO_REFERENCES)
+  const max = req.draft !== undefined ? STUDIO_REFINE_REFERENCES : STUDIO_REFERENCES
+  const refs = [...stockRefs, ...standIns, ...rest].slice(0, max)
   const { lines } = knowledgeFor(req.request, req.camera, {
     ...(req.draft !== undefined ? { film: req.draft.film } : {}),
     sketches: false,
@@ -248,6 +322,8 @@ export function readStudioReply(
   draft: Recipe | undefined,
   camera: CameraProfile,
   taken: readonly string[],
+  /** The user's words; with a draft, a plain tweak keeps the draft as the base. */
+  request = '',
 ): StudioProposal {
   const json = extractJson(text)
   if (typeof json !== 'object' || json === null || Array.isArray(json))
@@ -260,13 +336,29 @@ export function readStudioReply(
   let basedOn: string | undefined
   let basedOnId: string | undefined
   const baseName = typeof o.base === 'string' ? o.base.trim() : ''
-  if (baseName === '' || /^(null|none|blank|scratch)$/i.test(baseName)) {
+  const blank = baseName === '' || /^(null|none|blank|scratch)$/i.test(baseName)
+  const namedRef = refs.find((r) => key(r.recipe.name) === key(baseName))
+  // The model often names the draft itself ("Subtle Acros") rather than "draft".
+  // A reference of the same name wins only when the user asked to start over.
+  const isDraft =
+    /^(the )?(current )?draft$/i.test(baseName) ||
+    (draft !== undefined &&
+      key(baseName) === key(draft.name) &&
+      !(namedRef !== undefined && NEW_RECIPE.test(request)))
+  // A small model often answers a tweak ("add film grain") with a reference
+  // that has the setting, or a blank start, and loses the draft. Unless the
+  // user asked for another recipe, apply the settings to the draft.
+  const keepDraft =
+    draft !== undefined && !isDraft && !asksForNewRecipe(request, blank ? undefined : baseName)
+  if (keepDraft) {
+    start = draft
+  } else if (blank) {
     start = draft !== undefined && o.base === undefined ? draft : blankRecipe()
-  } else if (/^(the )?(current )?draft$/i.test(baseName)) {
+  } else if (isDraft) {
     if (draft === undefined) throw new Error('there is no draft yet; pick a reference or null')
     start = draft
   } else {
-    const ref = refs.find((r) => key(r.recipe.name) === key(baseName))
+    const ref = namedRef
     if (ref === undefined)
       throw new Error(`"${baseName}" is not one of the reference recipes; use its exact name`)
     start = ref.recipe
@@ -274,9 +366,13 @@ export function readStudioReply(
     basedOnId = ref.id
   }
 
-  const { recipe, notes } = applySettings(start, set, camera)
+  const applied = applySettings(start, set, camera)
+  const { notes } = applied
+  const recipe = start === draft ? moreGrainIfAsked(draft, applied.recipe, request) : applied.recipe
   const draftName = draft !== undefined && start === draft ? draft.name : undefined
-  const asked = typeof o.name === 'string' ? o.name.trim() : ''
+  // A refined draft keeps its name unless the user asks to rename it.
+  const renaming = draftName === undefined || /\b(name|call|rename|title)\b/i.test(request)
+  const asked = typeof o.name === 'string' && renaming ? o.name.trim() : ''
   const name =
     asked !== '' && key(asked) !== key(draftName ?? '')
       ? freshName(asked, taken)
@@ -309,7 +405,7 @@ export async function runStudio(model: LanguageModel, req: StudioRequest): Promi
       ...lookupOptions(req),
       onSource: (s) => sources.push(s),
     },
-    (text) => readStudioReply(text, refs, req.draft, req.camera, req.taken),
+    (text) => readStudioReply(text, refs, req.draft, req.camera, req.taken, req.request),
   )
   return sources.length > 0 ? { ...proposal, sources } : proposal
 }
