@@ -224,6 +224,47 @@ describe('refining a draft', () => {
     expect(prompt.startsWith('Current draft (refine this): {"name":"Summer Fade"')).toBe(true)
   })
 
+  it('reads the draft named by its own name, and steps grain up (the reported chat)', () => {
+    // From a phone: a monochrome draft with strong-small grain, "add some film grain?",
+    // and the model answered with the draft's name as the base.
+    const subtle: Recipe = {
+      name: 'Subtle Acros',
+      film: 'Acros',
+      grain: 'strong-small',
+      dr: 400,
+      highlight: -1,
+      shadow: 1,
+      sharpness: -2,
+      nr: -4,
+      clarity: -1,
+    }
+    for (const set of ['{"grain":"strong-small"}', '{}']) {
+      const p = readStudioReply(
+        `{"reply":"More grain.","name":"Subtle Acros","base":"Subtle Acros","set":${set}}`,
+        refs,
+        subtle,
+        xm5,
+        taken,
+        'add some film grain?',
+      )
+      expect(p.recipe).toMatchObject({ ...subtle, grain: 'weak-large' })
+      expect(p.changes.map((c) => c.label)).toEqual(['Grain'])
+    }
+  })
+
+  it('leaves grain alone when asked for less', () => {
+    const grainy = { ...draft, grain: 'strong-large' as const }
+    const p = readStudioReply(
+      '{"reply":"Less.","base":"draft","set":{"grain":"weak-small"}}',
+      refs,
+      grainy,
+      xm5,
+      taken,
+      'less grain',
+    )
+    expect(p.recipe.grain).toBe('weak-small')
+  })
+
   it('tells a tweak from a request for another recipe', () => {
     expect(asksForNewRecipe('add film grain')).toBe(false)
     expect(asksForNewRecipe('warmer and less contrast')).toBe(false)

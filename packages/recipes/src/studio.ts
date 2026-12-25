@@ -15,6 +15,7 @@ import {
 import type { CameraProfile } from './cameras.ts'
 import {
   CAMERA_NAME_MAX,
+  GRAINS,
   blankRecipe,
   isMono,
   normalize,
@@ -204,6 +205,19 @@ export function studioPrompt(
 
 const key = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
+/**
+ * "Add grain" or "more grain" on a draft: at least one step stronger than the
+ * draft had. A small model tends to answer with the grain the draft already has.
+ */
+function moreGrainIfAsked(draft: Recipe, recipe: Recipe, request: string): Recipe {
+  if (!/\b(add|more|stronger|heavier|extra)\b.*\bgrain|\bgrain(y|ier)\b/i.test(request))
+    return recipe
+  if (/\b(less|no|remove|without|off|weaker|lighter)\b/i.test(request)) return recipe
+  const before = GRAINS.indexOf(draft.grain ?? 'off')
+  if (GRAINS.indexOf(recipe.grain ?? 'off') > before) return recipe
+  return { ...recipe, grain: GRAINS[Math.min(GRAINS.length - 1, before + 1)] }
+}
+
 /** Words that ask for another recipe rather than a change to the draft. */
 const WANTS_NEW =
   /\b(new|another|different|other|instead|start(ing)? (over|again|fresh)|from scratch|based on)\b/i
@@ -296,7 +310,10 @@ export function readStudioReply(
   let basedOnId: string | undefined
   const baseName = typeof o.base === 'string' ? o.base.trim() : ''
   const blank = baseName === '' || /^(null|none|blank|scratch)$/i.test(baseName)
-  const isDraft = /^(the )?(current )?draft$/i.test(baseName)
+  // The model often names the draft itself ("Subtle Acros") rather than "draft".
+  const isDraft =
+    /^(the )?(current )?draft$/i.test(baseName) ||
+    (draft !== undefined && key(baseName) === key(draft.name))
   // A small model often answers a tweak ("add film grain") with a reference
   // that has the setting, or a blank start, and loses the draft. Unless the
   // user asked for another recipe, apply the settings to the draft.
@@ -318,7 +335,9 @@ export function readStudioReply(
     basedOnId = ref.id
   }
 
-  const { recipe, notes } = applySettings(start, set, camera)
+  const applied = applySettings(start, set, camera)
+  const { notes } = applied
+  const recipe = start === draft ? moreGrainIfAsked(draft, applied.recipe, request) : applied.recipe
   const draftName = draft !== undefined && start === draft ? draft.name : undefined
   // A refined draft keeps its name unless the user asks to rename it.
   const renaming = draftName === undefined || /\b(name|call|rename|title)\b/i.test(request)
