@@ -1,5 +1,5 @@
 // The recipe model. Field names and values match the firmware's data/recipes.json
-// and docs/PROTOCOL.md exactly, so a Recipe goes over the wire as is.
+// and docs/protocol.md exactly, so a Recipe goes over the wire as is.
 
 export const FILMS = [
   'Provia',

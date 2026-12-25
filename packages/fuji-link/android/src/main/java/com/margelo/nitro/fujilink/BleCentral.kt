@@ -30,7 +30,7 @@ import java.util.ArrayDeque
 import java.util.UUID
 
 /**
- * The Bluetooth LE central for the Fuji Link service (docs/PROTOCOL.md), on
+ * The Bluetooth LE central for the Fuji Link service (docs/protocol.md), on
  * android.bluetooth. Mirrors ios/BleCentral.swift: same states, same chunking,
  * same line reassembly.
  *

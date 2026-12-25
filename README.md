@@ -33,7 +33,7 @@ packages/fuji-ai       react-native-fuji-ai: Nitro Module, the on-device languag
 packages/recipes       @fuji-sync/recipes: recipe model, validation, formatting, the
                        protocol client, versions and forks, and the assistant's prompt
                        and answer reading (agent.ts, rules.ts). Pure TypeScript, unit tested.
-docs/PROTOCOL.md       the Bluetooth protocol, shared with the firmware
+docs/protocol.md       the Bluetooth protocol, shared with the firmware
 ```
 
 ### Android parity
@@ -156,7 +156,7 @@ pnpm hooks           # once per clone: lefthook (lint, format, conventional comm
 
 ## Recipes
 
-The library uses the firmware's `recipes.json` shape (see `docs/PROTOCOL.md`), so
+The library uses the firmware's `recipes.json` shape (see `docs/protocol.md`), so
 Settings › Import / Export moves a list between the app, the remote and a text editor.
 The app starts with the remote's six sample recipes; they are placeholders, not
 published recipes.
@@ -198,7 +198,7 @@ settings lines, which the importer reads back; `fujirecipes://import?text=…` o
 Settings › Remote firmware compares the remote's version (from `hello`) with
 `firmware.json` of the firmware's latest GitHub release. **Update** downloads the
 image and streams it over the same Bluetooth link (`ota.*` in
-[docs/PROTOCOL.md](docs/PROTOCOL.md)); the remote checks the SHA-256, restarts into
+[docs/protocol.md](docs/protocol.md)); the remote checks the SHA-256, restarts into
 it and the app reconnects. Remotes on 0.2.0 get a link to the one-time USB install.
 The release lookup and base64 framing are in `packages/recipes/src/firmware.ts`, the
 download in `apps/fuji/lib/firmware.ts`. No native code is involved, so iOS and

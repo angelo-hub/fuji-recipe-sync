@@ -1,6 +1,6 @@
 // Remote firmware releases and the pieces of an over-the-air update that need no
 // React Native: where releases live, what firmware.json says, version order and
-// base64 for the ota.data requests (docs/PROTOCOL.md, "Firmware update").
+// base64 for the ota.data requests (docs/protocol.md, "Firmware update").
 
 /** The firmware repository; its GitHub releases carry firmware.json and the image. */
 export const FIRMWARE_REPO = 'angelo-hub/fujifilm-recipe-editor'

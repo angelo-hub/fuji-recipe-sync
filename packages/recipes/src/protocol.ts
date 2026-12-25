@@ -2,7 +2,7 @@ import { bytesToBase64 } from './firmware.ts'
 import type { Recipe, Slot } from './recipe.ts'
 import { parseRecipe } from './validate.ts'
 
-// The Fuji Link protocol client (docs/PROTOCOL.md): newline-delimited JSON
+// The Fuji Link protocol client (docs/protocol.md): newline-delimited JSON
 // requests with an `id`, one reply each, plus progress and unsolicited events.
 // Transport-agnostic: give it a function that sends one line and feed it every
 // line received. The native module handles BLE chunking, so lines arrive whole.

@@ -1,6 +1,6 @@
 import type { HybridObject } from 'react-native-nitro-modules'
 
-// The Bluetooth LE link to the ESP32 remote (docs/PROTOCOL.md). The native side
+// The Bluetooth LE link to the ESP32 remote (docs/protocol.md). The native side
 // owns everything system-level: the Bluetooth adapter and its permission state,
 // scanning for the remote's service, the GATT connection, MTU negotiation,
 // splitting outgoing lines into MTU-sized writes and reassembling notifications
