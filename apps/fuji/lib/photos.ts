@@ -50,7 +50,9 @@ interface PhotoStore {
 }
 
 function deleteFile(p: TaggedPhoto): void {
-  if (p.file === undefined) return // a library photo: nothing of ours to delete
+  // A library photo: nothing of ours to delete, except on Android the RAF
+  // preview it may be shown through, which matchScan sweeps once unused.
+  if (p.file === undefined) return
   try {
     const f = new File(dir(), p.file)
     if (f.exists) f.delete()

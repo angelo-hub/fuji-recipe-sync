@@ -1,10 +1,11 @@
 import { matchShot, readFujiShot, type Candidate, type FujiShot } from '@fuji-sync/recipes'
-import { Directory, File, FileMode, Paths } from 'expo-file-system'
+import { File, FileMode } from 'expo-file-system'
 import * as MediaLibrary from 'expo-media-library'
 import { Platform } from 'react-native'
 
 import type { LibraryItem } from '@/lib/library'
 import type { LibraryPhoto } from '@/lib/photos'
+import { writePreview } from '@/lib/previews'
 
 // Finds photos in the library that were shot with a library recipe. It reads
 // only the head of each file (EXIF sits at the start of a JPEG, and of a RAF's
@@ -69,43 +70,15 @@ function readHead(uri: string): Uint8Array {
 const RAF_MAGIC = 'FUJIFILMCCD-RAW'
 const isRaf = (head: Uint8Array): boolean =>
   String.fromCharCode(...head.subarray(0, RAF_MAGIC.length)) === RAF_MAGIC
-const u32be = (b: Uint8Array, o: number): number =>
-  ((b[o]! << 24) | (b[o + 1]! << 16) | (b[o + 2]! << 8) | b[o + 3]!) >>> 0
-
-/**
- * Android can't draw a RAF, so a RAW-only shot is shown through the full-size
- * JPEG preview inside it (offset and length sit at bytes 84 and 88 of the
- * header), saved once to the app's documents.
- */
-function rafPreview(uri: string, head: Uint8Array, id: string): string {
-  const dir = new Directory(Paths.document, 'photos', 'previews')
-  const out = new File(dir, `${id.replace(/[^\w-]/g, '_')}.jpg`)
-  if (out.exists) return out.uri
-  if (!dir.exists) dir.create({ intermediates: true })
-  const handle = new File(uri).open(FileMode.ReadOnly)
-  try {
-    handle.offset = u32be(head, 84)
-    const bytes = handle.readBytes(u32be(head, 88))
-    try {
-      out.write(bytes)
-    } catch (e) {
-      // A half-written preview would be taken as done next time.
-      if (out.exists) out.delete()
-      throw e
-    }
-  } finally {
-    handle.close()
-  }
-  return out.uri
-}
 
 /**
  * A URI expo-image can show for a library asset: on iOS the asset id, which
- * already is a ph:// URI; on Android the file.
+ * already is a ph:// URI; on Android the file, or for a RAF (which Android
+ * can't draw) the JPEG preview inside it, saved by writePreview.
  */
 function displayUri(id: string, fileUri: string, head: Uint8Array): string {
   if (Platform.OS === 'ios') return id
-  return isRaf(head) ? rafPreview(fileUri, head, id) : fileUri
+  return isRaf(head) ? writePreview(fileUri, head, id) : fileUri
 }
 
 export class ScanDenied extends Error {}
