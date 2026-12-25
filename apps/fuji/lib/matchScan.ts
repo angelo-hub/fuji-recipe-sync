@@ -4,6 +4,7 @@ import { create, type StoreApi, type UseBoundStore } from 'zustand'
 import { haptic } from '@/lib/haptics'
 import { useLibrary } from '@/lib/library'
 import { usePhotos } from '@/lib/photos'
+import { sweepPreviews } from '@/lib/previews'
 import { ScanDenied, scanLibrary, type ScannedPhoto, type ScanResult } from '@/lib/scan'
 import { showToast } from '@/lib/toast'
 
@@ -12,6 +13,11 @@ import { showToast } from '@/lib/toast'
 // results and your selection wait until you tag them or scan again. Cancel stops
 // it after the photo being read and keeps what was found. Looks that match no
 // recipe can be saved as one, which moves their photos into the matches.
+//
+// On Android, RAW-only shots are shown through JPEG previews the scan saves
+// (lib/previews.ts). Previews that neither the results nor a tag show are
+// swept when the scan ends, after tagging, on reset, when a tag goes and at
+// launch.
 //
 // The store lives on globalThis so Fast Refresh, which re-runs this module,
 // reattaches to a scan that is still running instead of starting a blank store
@@ -62,6 +68,7 @@ interface Running {
 const g = globalThis as {
   __matchScan?: UseBoundStore<StoreApi<MatchScanState>>
   __matchScanRun?: Running
+  __matchScanUnsub?: () => void
 }
 const run: Running = (g.__matchScanRun ??= { signal: null })
 
@@ -71,6 +78,17 @@ export const looksOf = (photos: ScannedPhoto[]): Look<ScannedPhoto>[] =>
 
 const taggedAssets = (): Set<string> =>
   new Set(usePhotos.getState().photos.flatMap((p) => (p.asset ? [p.asset.id] : [])))
+
+/** Deletes the RAF previews that neither a tag nor these scan results show. */
+const sweep = (s: Pick<MatchScanState, 'matched' | 'unmatched'>): void => {
+  // Saved tags that couldn't be read still own their previews.
+  if (!usePhotos.getState().tagsKnown) return
+  sweepPreviews([
+    ...usePhotos.getState().photos.flatMap((p) => (p.asset ? [p.asset.uri] : [])),
+    ...s.matched.map((p) => p.photo.uri),
+    ...s.unmatched.map((p) => p.photo.uri),
+  ])
+}
 
 const createStore = (): UseBoundStore<StoreApi<MatchScanState>> =>
   create<MatchScanState>((set, get) => ({
@@ -133,6 +151,8 @@ const createStore = (): UseBoundStore<StoreApi<MatchScanState>> =>
           showToast(`Scan failed: ${e instanceof Error ? e.message : String(e)}`, 'error')
         }
       }
+      // Previews of an earlier scan's photos that this one didn't show again.
+      sweep(get())
     },
     cancel: () => {
       if (run.signal !== null) run.signal.cancelled = true
@@ -176,6 +196,7 @@ const createStore = (): UseBoundStore<StoreApi<MatchScanState>> =>
         .tagLibrary(ok.map((p) => ({ recipeId: p.candidates[0]!.item.id, photo: p.photo })))
       if (changed.size === 0) {
         set({ selected: new Set() })
+        sweep(get())
         return { tagged, changed: 0 }
       }
       // Show the changed photos as they match now, unticked.
@@ -187,6 +208,7 @@ const createStore = (): UseBoundStore<StoreApi<MatchScanState>> =>
         unmatched: [...s.unmatched, ...rematched.filter((p) => p.candidates.length === 0)],
         selected: new Set(),
       }))
+      sweep(get())
       return { tagged, changed: changed.size }
     },
     saveLook: (look) => {
@@ -228,7 +250,17 @@ const createStore = (): UseBoundStore<StoreApi<MatchScanState>> =>
         result: null,
         selected: new Set(),
       })
+      sweep(get())
     },
   }))
 
 export const useMatchScan = (g.__matchScan ??= createStore())
+
+// A tag removed, or a recipe deleted with its tags: its preview goes unless the
+// scan still shows it. Re-subscribed (not added twice) when Fast Refresh re-runs this.
+g.__matchScanUnsub?.()
+g.__matchScanUnsub = usePhotos.subscribe((now, before) => {
+  if (now.photos.length < before.photos.length) sweep(useMatchScan.getState())
+})
+// Previews left by earlier launches: the results they belonged to are gone.
+sweep(useMatchScan.getState())
