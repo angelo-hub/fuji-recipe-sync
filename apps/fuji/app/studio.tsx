@@ -75,10 +75,9 @@ export default function StudioScreen(): React.JSX.Element {
     const draft = m.draft
     if (draft === undefined) return
     const lib = useLibrary.getState()
+    // Only a library recipe the draft really started from; a stock or starter of the same name isn't one.
     const source =
-      draft.basedOn !== undefined
-        ? lib.items.find((i) => i.recipe.name === draft.basedOn)
-        : undefined
+      draft.basedOnId !== undefined ? lib.items.find((i) => i.id === draft.basedOnId) : undefined
     const id = lib.create(draft.recipe, {
       author: 'assistant',
       note: m.text,

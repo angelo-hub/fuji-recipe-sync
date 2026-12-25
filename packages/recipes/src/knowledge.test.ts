@@ -63,10 +63,14 @@ describe('the knowledge base', () => {
   })
 
   it('finds simulations, longest name first', () => {
-    expect(simulationsIn('classic negative vs classic chrome')).toEqual([
+    expect(simulationsIn('classic negative vs classic chrome').toSorted()).toEqual([
       'Classic Chrome',
       'Classic Neg',
     ])
+    expect(simulationsIn('an Acros recipe with Acros grain')).toEqual(['Acros'])
+    expect(simulationsIn('acros + r')).toEqual(['Acros+R'])
+    expect(stocksIn('warmer under tungsten lighting')).toEqual([])
+    expect(stocksIn('my vision for this')).toEqual([])
     expect(simulationsIn('eterna bleach bypass')).toEqual(['Eterna Bleach'])
     expect(simulationsIn('acros+r')).toEqual(['Acros+R'])
   })
@@ -208,5 +212,51 @@ describe('basic suggestions with knowledge', () => {
     expect(p.recipe.film).toBe('Velvia')
     expect(p.recipe.name).toBe('Ektar 100')
     expect(p.reply).toMatch(/^A Kodak Ektar 100 look: the most saturated negative/)
+  })
+})
+
+describe('stocks and your own recipes', () => {
+  const mine: Recipe = { name: 'Portra 400', film: 'Astia', color: -1 }
+  const req = {
+    request: 'portra 400 for the beach',
+    references: [{ id: 'lib-1', recipe: mine }, ...STARTER_RECIPES.map((recipe) => ({ recipe }))],
+    camera: xm5,
+    taken: ['Portra 400'],
+  }
+
+  it('uses your recipe of the same name instead of the sketch', () => {
+    const ctx = studioContext(req)
+    expect(ctx.refs.filter((r) => r.recipe.name === 'Portra 400')).toEqual([
+      { id: 'lib-1', recipe: mine },
+    ])
+    const p = studioByRules(req)
+    expect(p.recipe.film).toBe('Astia')
+    expect(p.basedOnId).toBe('lib-1')
+  })
+
+  it('names the library recipe only when it was the start', async () => {
+    const sketchOnly = { ...req, references: STARTER_RECIPES.map((recipe) => ({ recipe })) }
+    expect(studioByRules(sketchOnly).basedOnId).toBeUndefined()
+    const model = fakeModel(['{"reply":"ok","name":"Beach","base":"Portra 400","set":{}}'])
+    expect((await runStudio(model, req)).basedOnId).toBe('lib-1')
+  })
+
+  it('stops before the model when the request is cancelled during a lookup', async () => {
+    const model = fakeModel(['{"reply":"ok","set":{"color":1}}'])
+    let cancelled = false
+    const lookup = async (): Promise<LookupResult> => {
+      cancelled = true // the chat was cleared while Wikipedia answered
+      return { title: 'Natura', url: 'https://en.wikipedia.org/wiki/N', text: 'x' }
+    }
+    await expect(
+      runAgent(model, {
+        recipe: base,
+        request: 'like natura 1600',
+        camera: xm5,
+        lookup,
+        cancelled: () => cancelled,
+      }),
+    ).rejects.toThrow('cancelled')
+    expect(model.prompts).toEqual([])
   })
 })

@@ -16,6 +16,8 @@ export interface RecipeVersion {
   author: VersionAuthor
   /** What changed, in words: the assistant's reply, "Restored from …". */
   note?: string
+  /** Camera id this version was adapted for (the adapt tool), if any. */
+  adaptedFor?: string
 }
 
 /** Where a fork came from. */
@@ -42,7 +44,7 @@ function same(a: Recipe, b: Recipe): boolean {
 export function commitVersion(
   history: readonly RecipeVersion[],
   recipe: Recipe,
-  meta: { id: string; at: number; author: VersionAuthor; note?: string },
+  meta: { id: string; at: number; author: VersionAuthor; note?: string; adaptedFor?: string },
   previous?: Recipe,
 ): RecipeVersion[] {
   const out = [...history]
@@ -59,6 +61,7 @@ export function commitVersion(
     recipe: normalize(recipe),
     author: meta.author,
     ...(meta.note !== undefined && meta.note !== '' ? { note: meta.note } : {}),
+    ...(meta.adaptedFor !== undefined ? { adaptedFor: meta.adaptedFor } : {}),
   })
   if (out.length > HISTORY_MAX) out.splice(1, out.length - HISTORY_MAX)
   return out

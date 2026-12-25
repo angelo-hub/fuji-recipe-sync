@@ -75,6 +75,14 @@ export interface LookupResult extends Source {
  */
 export type Lookup = (topic: string) => Promise<LookupResult | undefined>
 
+/** Thrown when a request is cancelled before the model is asked. */
+export class CancelledError extends Error {
+  constructor() {
+    super('cancelled')
+    this.name = 'CancelledError'
+  }
+}
+
 /** Lookups one request may make: each costs a round trip and a slice of context. */
 export const LOOKUPS_MAX = 1
 
@@ -424,6 +432,8 @@ export interface AgentRequest {
   lookup?: Lookup
   /** Called as a lookup starts, to show it in the chat. */
   onLookup?: (topic: string) => void
+  /** True once the request is no longer wanted. */
+  cancelled?: () => boolean
 }
 
 /** Lookup options for a request: the tool, the hook, and a film to fetch first. */
@@ -431,13 +441,21 @@ export function lookupOptions(req: {
   request: string
   lookup?: Lookup
   onLookup?: (topic: string) => void
-}): { lookup?: Lookup; prefetch?: string; onLookup?: (topic: string) => void } {
-  if (req.lookup === undefined) return {}
+  cancelled?: () => boolean
+}): {
+  lookup?: Lookup
+  prefetch?: string
+  onLookup?: (topic: string) => void
+  cancelled?: () => boolean
+} {
+  const cancel = req.cancelled !== undefined ? { cancelled: req.cancelled } : {}
+  if (req.lookup === undefined) return cancel
   const prefetch = unknownFilmIn(req.request)
   return {
     lookup: req.lookup,
     ...(prefetch !== undefined ? { prefetch } : {}),
     ...(req.onLookup !== undefined ? { onLookup: req.onLookup } : {}),
+    ...cancel,
   }
 }
 
@@ -472,6 +490,8 @@ export async function generateWithRetry<T>(
     onLookup?: (topic: string) => void
     /** Called with each page a lookup read. */
     onSource?: (source: Source) => void
+    /** True once the request is no longer wanted (its chat was cleared); checked before each model call. */
+    cancelled?: () => boolean
   },
   read: (text: string) => T,
 ): Promise<T> {
@@ -491,6 +511,8 @@ export async function generateWithRetry<T>(
     base = `${base}\n\n${await look(opts.prefetch)}`
   let prompt = base
   for (let i = 0; i < attempts; i++) {
+    // A lookup can take seconds; don't start the model for a request that was dropped meanwhile.
+    if (opts.cancelled?.() === true) throw new CancelledError()
     // A little randomness on a retry so the model doesn't repeat itself exactly.
     const text = await model.generate({
       instructions: opts.instructions,

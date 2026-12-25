@@ -166,6 +166,18 @@ export function adaptRecipe(
   }
 }
 
-/** "Adapt this for my camera", "make it work on my X-T4", "convert it", "it's for an X-T5". */
-export const ADAPT_REQUEST =
-  /\b(adapt|conform|convert|port|translate)\b|\bmake (it|this)( recipe)? (work|fit|compatible)\b|\b(work|fit)s? (on|with|for) my\b|\bcompatib/i
+/** Words that point at a camera: "my camera", "my X-T4", "X-Trans IV", "sensor". */
+const CAMERA_WORDS = String.raw`(camera|body|sensor|generation|x-?trans|x-?[a-z]{0,3}\d+\w*|x100\w*)`
+
+/**
+ * A request to make the recipe fit a camera: "adapt this for my X-T4", "make
+ * it work on my camera", "port it to X-Trans IV", "is it compatible". Plain
+ * conversions ("convert it to black and white") are not: they go to the model
+ * or the basic rules.
+ */
+export const ADAPT_REQUEST = new RegExp(
+  String.raw`\b(adapt|conform|convert|port|translate)\b.*\b(for|to|on)\s+(my|the|this|an?)?\s*${CAMERA_WORDS}` +
+    String.raw`|\b(work|fit)s?\s+(on|with|for)\s+(my|the|this|an?)?\s*${CAMERA_WORDS}` +
+    String.raw`|\bcompatib`,
+  'i',
+)

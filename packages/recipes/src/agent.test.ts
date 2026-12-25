@@ -139,7 +139,7 @@ describe('reading model answers', () => {
     const { recipe, notes } = applySettings(
       base,
       { film: 'Reala Ace', clarity: -2, iso: 400 },
-      xpro3,
+      { ...xpro3, clarity: false },
     )
     expect(recipe.film).toBe('Classic Chrome')
     expect(recipe.clarity).toBe(0)

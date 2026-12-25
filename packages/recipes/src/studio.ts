@@ -46,6 +46,8 @@ export interface StudioProposal {
   reply: string
   /** The reference it started from, by name; undefined for a draft refined or a blank start. */
   basedOn?: string
+  /** Library id of that reference when it is one of yours; a stock or starter has none. */
+  basedOnId?: string
   /** Settings that differ from where it started. */
   changes: RecipeChange[]
   notes: string[]
@@ -204,6 +206,7 @@ export interface StudioRequest {
   /** The web tool: the model may ask for one lookup, and an unknown film is looked up first. */
   lookup?: Lookup
   onLookup?: (topic: string) => void
+  cancelled?: () => boolean
 }
 
 /**
@@ -212,12 +215,14 @@ export interface StudioRequest {
  * notes leave the starting points out, since the references carry them.
  */
 export function studioContext(req: StudioRequest): { refs: Reference[]; notes: string[] } {
-  const stocks = stocksIn(req.request).slice(0, 2)
-  const stockRefs = stocks.map((s) => ({ recipe: stockSketch(s, req.camera) }))
-  const names = new Set(stockRefs.map((r) => key(r.recipe.name)))
-  const picked = pickReferences(req.request, req.references, req.camera).filter(
-    (r) => !names.has(key(r.recipe.name)),
-  )
+  // A recipe of the same name (yours or a starter) stands in for the stock's sketch,
+  // so a base name always means one recipe.
+  const have = new Set(req.references.map((r) => key(r.recipe.name)))
+  const stockRefs = stocksIn(req.request)
+    .slice(0, 2)
+    .map((s) => ({ recipe: stockSketch(s, req.camera) }))
+    .filter((r) => !have.has(key(r.recipe.name)))
+  const picked = pickReferences(req.request, req.references, req.camera)
   const refs = [...stockRefs, ...picked].slice(0, STUDIO_REFERENCES)
   const { lines } = knowledgeFor(req.request, req.camera, {
     ...(req.draft !== undefined ? { film: req.draft.film } : {}),
@@ -243,6 +248,7 @@ export function readStudioReply(
 
   let start: Recipe
   let basedOn: string | undefined
+  let basedOnId: string | undefined
   const baseName = typeof o.base === 'string' ? o.base.trim() : ''
   if (baseName === '' || /^(null|none|blank|scratch)$/i.test(baseName)) {
     start = draft !== undefined && o.base === undefined ? draft : blankRecipe()
@@ -255,6 +261,7 @@ export function readStudioReply(
       throw new Error(`"${baseName}" is not one of the reference recipes; use its exact name`)
     start = ref.recipe
     basedOn = ref.recipe.name
+    basedOnId = ref.id
   }
 
   const { recipe, notes } = applySettings(start, set, camera)
@@ -272,6 +279,7 @@ export function readStudioReply(
     recipe: parsed.recipe,
     reply,
     ...(basedOn !== undefined ? { basedOn } : {}),
+    ...(basedOnId !== undefined ? { basedOnId } : {}),
     changes: diffRecipes(start, parsed.recipe).filter((c) => c.label !== 'Name'),
     notes,
   }
@@ -303,9 +311,10 @@ export async function runStudio(model: LanguageModel, req: StudioRequest): Promi
 export function studioByRules(req: StudioRequest): StudioProposal {
   // A film stock by name starts from its starting point; the rest of the words apply on top.
   const stock = req.draft === undefined ? stocksIn(req.request)[0] : undefined
-  const ref =
-    stock !== undefined
-      ? { recipe: stockSketch(stock, req.camera) }
+  const sketch = stock !== undefined ? stockSketch(stock, req.camera) : undefined
+  const ref: Reference | undefined =
+    sketch !== undefined
+      ? (req.references.find((r) => key(r.recipe.name) === key(sketch.name)) ?? { recipe: sketch })
       : req.draft === undefined
         ? pickReferences(req.request, req.references, req.camera, 1)[0]
         : undefined
@@ -326,6 +335,7 @@ export function studioByRules(req: StudioRequest): StudioProposal {
             ? `Started from ${start.name}: ${p.reply.charAt(0).toLowerCase()}${p.reply.slice(1)}`
             : `${start.name} is the closest match I have. ${p.reply}`,
     ...(ref !== undefined ? { basedOn: ref.recipe.name } : {}),
+    ...(ref?.id !== undefined ? { basedOnId: ref.id } : {}),
     changes: p.changes,
     notes: p.notes,
   }

@@ -24,6 +24,12 @@ describe('adapting a recipe to the camera', () => {
     const p = adaptRecipe(r, xpro3)
     expect(p.recipe.film).toBe('Eterna')
     expect(p.recipe.color).toBe(-2)
+    expect(p.recipe.clarity).toBe(-3) // the X-Pro3 has Clarity
+  })
+
+  it('turns Clarity into sharpness on a camera without it', () => {
+    const r: Recipe = { name: 'Soft', film: 'Provia', clarity: -3, sharpness: 0 }
+    const p = adaptRecipe(r, { ...xt4, clarity: false })
     expect(p.recipe.clarity).toBe(0)
     expect(p.recipe.sharpness).toBe(-1)
     expect(p.reply).toContain('no Clarity, so I lowered sharpness')
@@ -54,9 +60,16 @@ describe('adapting a recipe to the camera', () => {
   })
 
   it('knows an adapt request', () => {
-    for (const t of ['Adapt this for my X-T4', 'make it work on my camera', 'convert it'])
+    for (const t of [
+      'Adapt this for my X-T4',
+      'make it work on my camera',
+      'convert it for my X100V',
+      'port this to X-Trans IV',
+      'is this compatible?',
+    ])
       expect(ADAPT_REQUEST.test(t)).toBe(true)
-    expect(ADAPT_REQUEST.test('a bit warmer')).toBe(false)
+    for (const t of ['a bit warmer', 'convert it to black and white', 'adapt the tones'])
+      expect(ADAPT_REQUEST.test(t)).toBe(false)
   })
 })
 
@@ -65,12 +78,15 @@ describe('films the knowledge base lacks', () => {
     expect(unknownFilmIn('make it look like Natura 1600')).toBe('natura 1600')
     expect(unknownFilmIn('an aerochrome vibe')).toBe('aerochrome')
     expect(unknownFilmIn('like lomography film')).toBe('lomography film')
+    expect(unknownFilmIn('compare Kodachrome and Aerochrome')).toBe('aerochrome')
+    expect(unknownFilmIn('kodachrome 64 or natura 1600')).toBe('natura 1600')
   })
 
   it('leaves known films and plain words alone', () => {
     expect(unknownFilmIn('like portra 400')).toBeUndefined()
     expect(unknownFilmIn('kodachrome please')).toBeUndefined()
     expect(unknownFilmIn('shoot at 400')).toBeUndefined()
+    expect(unknownFilmIn('set ISO 400')).toBeUndefined()
     expect(unknownFilmIn('the old film look')).toBeUndefined()
     expect(unknownFilmIn('warmer and monochrome')).toBeUndefined()
     expect(unknownFilmIn('a bit warmer')).toBeUndefined()

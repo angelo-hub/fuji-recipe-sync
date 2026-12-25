@@ -116,7 +116,7 @@ export const GENERATIONS: readonly Generation[] = [
   {
     id: 'X-Trans IV',
     test: /x-?trans\s*(iv|4)\b|\bx-?t3\d?\b|\bx-?t4\b|\bx-?pro3\b|\bx100v\b|\bx-?s10\b|\bx-?e4\b/i,
-    note: 'X-Trans IV (2018-21: X-T3, X-T30, X-Pro3, X100V, X-T4, X-S10, X-E4), 26 MP: Classic Neg, Color Chrome FX Blue, grain size, tones in half steps, then Clarity and Eterna Bleach on later bodies.',
+    note: 'X-Trans IV (2018-21: X-T3, X-T30, X-Pro3, X100V, X-T4, X-S10, X-E4), 26 MP: Classic Neg, Color Chrome FX Blue, grain size, tones in half steps, Clarity from the X-Pro3, Eterna Bleach from the X-T4.',
   },
   {
     id: 'X-Trans V',
@@ -421,7 +421,7 @@ export const STOCKS: readonly FilmStock[] = [
   },
   {
     name: 'CineStill 800T',
-    test: /\bcine\s*still\s*800\s*t?\b|\b800t\b|\bvision\s*3?\s*500t\b|\b500t\b|\btungsten\b/i,
+    test: /\bcine\s*still\s*800\s*t?\b|\b800t\b|\bvision\s*3?\s*500t\b|\b500t\b/i,
     kind: 'cinema',
     era: 'Vision3 500T since 2007, CineStill since 2012',
     look: 'tungsten-balanced: cool blue-teal at night and in daylight, warm under street lights; red halation glow (not possible in camera)',
@@ -441,7 +441,7 @@ export const STOCKS: readonly FilmStock[] = [
   },
   {
     name: 'CineStill 50D',
-    test: /\bcine\s*still\s*50\s*d?\b|\b50d\b|\b250d\b|\bvision\s*3?\b/i,
+    test: /\bcine\s*still\s*50\s*d?\b|\b50d\b|\b250d\b|\bvision\s*3\b/i,
     kind: 'cinema',
     era: 'Vision3 since 2007, CineStill 50D since 2013',
     look: 'daylight motion picture film: clean, slightly cool, wide latitude, soft highlights',
@@ -527,14 +527,17 @@ export function stocksIn(text: string): FilmStock[] {
   return found.map((x) => x.s)
 }
 
-// No word boundary at the end, so "Classic Negative" finds Classic Neg.
+// A whole name: "Acros recipe" is Acros, not Acros+R. Longer spellings are aliases.
 const simTest = (film: Film): RegExp =>
-  new RegExp(`\\b${film.replace(/\+/g, '\\+?\\s*').replace(/ /g, '\\s*')}`, 'i')
+  new RegExp(`\\b${film.replace(/\+/g, '\\s*\\+?\\s*').replace(/ /g, '\\s*')}\\b`, 'i')
 
 /** Other ways people name a simulation. */
 const SIM_ALIASES: [RegExp, Film][] = [
   [/\bbleach\s*bypass\b/i, 'Eterna Bleach'],
   [/\bnostalgic\b/i, 'Nostalgic Neg'],
+  [/\bclassic\s*negative\b/i, 'Classic Neg'],
+  [/\bpro\s*neg(ative)?\.?\s*high\b/i, 'Pro Neg Hi'],
+  [/\bpro\s*neg(ative)?\.?\s*standard\b/i, 'Pro Neg Std'],
   [/\breala\b/i, 'Reala Ace'],
 ]
 
@@ -558,49 +561,55 @@ const ISO = '(?:25|50|64|80|100|125|160|200|250|320|400|500|640|800|1600|3200)'
 /** "Natura 1600", "Lomo 800", "Fomapan 400": a name and a film speed. */
 const NAMED_SPEED = new RegExp(
   `\\b((?:[a-z][\\w-]*\\s+){0,2}[a-z][\\w-]*)\\s+(${ISO}[a-z]{0,2})\\b`,
-  'i',
+  'gi',
 )
 /** "Aerochrome", "Technicolor": film names that end like one. */
-const FILM_SUFFIX = /\b([a-z]+(?:chrome|color|colour))\b/i
+const FILM_SUFFIX = /\b([a-z]+(?:chrome|color|colour))\b/gi
 /** "Lomography film", "Svema stock". */
-const FILM_WORD = /\b((?:[a-z][\w-]*\s+)?[a-z][\w-]*)\s+(?:film|stock|emulsion)\b/i
+const FILM_WORD = /\b((?:[a-z][\w-]*\s+)?[a-z][\w-]*)\s+(?:film|stock|emulsion)\b/gi
 /** Words that are not a film's name, dropped from the front of a match. */
 const NOT_A_NAME = new Set(
   (
     'a an the my this that some any it its like look looks feel style vibe make give more less ' +
-    'with for of to and but or at on in shot shoot shooting push pushed pull pulled iso speed ' +
-    'old classic vintage expired real analog analogue color colour black white mono slide ' +
-    'negative positive cinema motion movie instant b&w bw kodak fuji fujifilm ilford agfa film ' +
-    'stock under over about around than'
+    'with for of to and but or at on in shot shoot shooting push pushed pull pulled iso asa speed ' +
+    'set use try old classic vintage expired real analog analogue color colour black white mono ' +
+    'slide negative positive cinema motion movie instant b&w bw kodak fuji fujifilm ilford agfa ' +
+    'film stock under over about around than compare vs versus between'
   ).split(' '),
 )
 
+/** The name in a phrase, without the words in front that aren't part of it. */
 const trimName = (phrase: string): string => {
   const words = phrase.toLowerCase().split(/\s+/)
   while (words.length > 0 && NOT_A_NAME.has(words[0]!)) words.shift()
   return words.join(' ')
 }
 
+const known = (topic: string): boolean =>
+  stocksIn(topic).length > 0 || simulationsIn(topic).length > 0
+
+/** Film names a request may hold, in the order of the searches below. */
+function* filmCandidates(text: string): Generator<string> {
+  for (const m of text.matchAll(NAMED_SPEED)) {
+    const words = m[1]!.toLowerCase().split(/\s+/)
+    // "set ISO 400", "shoot at 800": a speed setting, not a film.
+    if (NOT_A_NAME.has(words[words.length - 1]!)) continue
+    const name = trimName(m[1]!)
+    if (name !== '') yield `${name} ${m[2]!.toLowerCase()}`
+  }
+  for (const m of text.matchAll(FILM_SUFFIX)) yield m[1]!.toLowerCase()
+  for (const m of text.matchAll(FILM_WORD)) {
+    const name = trimName(m[1]!)
+    if (name !== '') yield `${name} film`
+  }
+}
+
 /**
- * A film a request names that the knowledge base doesn't cover, worth a
- * lookup ("natura 1600", "aerochrome"); undefined when there is none.
+ * The first film a request names that the knowledge base doesn't cover, worth
+ * a lookup ("natura 1600", "aerochrome"); undefined when there is none.
  */
 export function unknownFilmIn(text: string): string | undefined {
-  const known = (topic: string): boolean =>
-    stocksIn(topic).length > 0 || simulationsIn(topic).length > 0
-  const speed = NAMED_SPEED.exec(text)
-  if (speed !== null) {
-    const name = trimName(speed[1]!)
-    const topic = `${name} ${speed[2]!.toLowerCase()}`
-    if (name !== '' && !known(topic)) return topic
-  }
-  const suffix = FILM_SUFFIX.exec(text)
-  if (suffix !== null && !known(suffix[1]!)) return suffix[1]!.toLowerCase()
-  const word = FILM_WORD.exec(text)
-  if (word !== null) {
-    const name = trimName(word[1]!)
-    if (name !== '' && !known(name)) return `${name} film`
-  }
+  for (const topic of filmCandidates(text)) if (!known(topic)) return topic
   return undefined
 }
 

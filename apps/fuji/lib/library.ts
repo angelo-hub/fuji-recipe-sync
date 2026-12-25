@@ -1,6 +1,7 @@
 import {
   LIBRARY_MAX,
   STARTER_RECIPES,
+  cameraById,
   cameraFromTitle,
   commitVersion,
   sourceFamily,
@@ -48,8 +49,11 @@ export interface LibraryItem {
 export interface SaveMeta {
   author?: VersionAuthor
   note?: string
-  /** The save is an adaptation for this camera id. */
-  adaptedFor?: string
+  /**
+   * The camera id the saved recipe is adapted for; null clears it. Left out, a
+   * save keeps the recipe's current marker (an edit of an adapted recipe still fits).
+   */
+  adaptedFor?: string | null
 }
 
 /**
@@ -57,9 +61,25 @@ export interface SaveMeta {
  * once it has been adapted for `camera`, or when the page doesn't say.
  */
 export function sourceOf(item: LibraryItem, camera: CameraProfile): Family | 'older' | undefined {
-  if (item.origin === undefined || item.adaptedFor === camera.id) return undefined
+  // Once adapted, the settings are for that camera's generation, whatever the page said.
+  if (item.adaptedFor !== undefined) {
+    const family = cameraById(item.adaptedFor)?.family
+    return family === camera.family ? undefined : family
+  }
+  if (item.origin === undefined) return undefined
   return sourceFamily(cameraFromTitle(item.origin.title) ?? item.origin.title)
 }
+
+/** The marker a save leaves: the one given (null clears), else the current one. */
+function markerAfter(current: string | undefined, meta: SaveMeta | undefined): string | undefined {
+  if (meta?.adaptedFor === undefined) return current
+  return meta.adaptedFor ?? undefined
+}
+
+const withMarker = <T extends object>(
+  o: T,
+  marker: string | undefined,
+): T & { adaptedFor?: string } => (marker !== undefined ? { ...o, adaptedFor: marker } : o)
 
 const KEY = 'library:v1'
 
@@ -106,6 +126,31 @@ function load(): LibraryItem[] {
   return seeded
 }
 
+/** The item after a save: new recipe, new version, and the marker the save leaves. */
+function saved(i: LibraryItem, recipe: Recipe, meta: SaveMeta | undefined): LibraryItem {
+  const marker = markerAfter(i.adaptedFor, meta)
+  const { adaptedFor: _old, ...rest } = i
+  return withMarker(
+    {
+      ...rest,
+      recipe: normalize(recipe),
+      versions: commitVersion(
+        i.versions ?? [],
+        recipe,
+        {
+          id: newId(),
+          at: Date.now(),
+          author: meta?.author ?? 'you',
+          note: meta?.note,
+          ...(marker !== undefined ? { adaptedFor: marker } : {}),
+        },
+        i.recipe,
+      ),
+    },
+    marker,
+  )
+}
+
 export const useLibrary = create<LibraryState>((set, get) => {
   const commit = (items: LibraryItem[]): void => {
     writeJson(KEY, items)
@@ -122,31 +167,18 @@ export const useLibrary = create<LibraryState>((set, get) => {
     },
     findByUrl: (url) => get().items.find((i) => i.origin?.url === url),
     update: (id, recipe, meta) =>
-      commit(
-        get().items.map((i) =>
-          i.id === id
-            ? {
-                ...i,
-                ...(meta?.adaptedFor !== undefined ? { adaptedFor: meta.adaptedFor } : {}),
-                recipe: normalize(recipe),
-                versions: commitVersion(
-                  i.versions ?? [],
-                  recipe,
-                  { id: newId(), at: Date.now(), author: meta?.author ?? 'you', note: meta?.note },
-                  i.recipe,
-                ),
-              }
-            : i,
-        ),
-      ),
+      commit(get().items.map((i) => (i.id === id ? saved(i, recipe, meta) : i))),
     restore: (id, versionId) => {
       const item = get().get(id)
       const version = item?.versions?.find((v) => v.id === versionId)
       if (item === undefined || version === undefined) return
       const when = new Date(version.at).toLocaleString()
+      // The version's own marker comes back with it: restoring the original
+      // of an adapted recipe makes it un-adapted again.
       get().update(id, version.recipe, {
         author: 'restore',
         note: `Restored the version from ${when}`,
+        adaptedFor: version.adaptedFor ?? null,
       })
     },
     fork: (id, recipe, meta) => {
@@ -164,30 +196,35 @@ export const useLibrary = create<LibraryState>((set, get) => {
           : forkName(source.recipe.name, taken)
       const latest = source.versions?.[source.versions.length - 1]?.id
       const versionId = meta?.versionId ?? latest
+      // A fork of an older version takes that version's marker, not the current one.
+      const picked =
+        meta?.versionId !== undefined && meta.versionId !== latest
+          ? source.versions?.find((v) => v.id === meta.versionId)
+          : undefined
+      const marker = markerAfter(picked !== undefined ? picked.adaptedFor : source.adaptedFor, meta)
       const forked = { ...base, name }
       const newIdValue = newId()
       const at = Date.now()
-      const item: LibraryItem = {
-        id: newIdValue,
-        recipe: forked,
-        ...(source.origin ? { origin: source.origin } : {}),
-        ...(meta?.adaptedFor !== undefined
-          ? { adaptedFor: meta.adaptedFor }
-          : source.adaptedFor !== undefined
-            ? { adaptedFor: source.adaptedFor }
-            : {}),
-        forkedFrom: {
-          id: source.id,
-          name: source.recipe.name,
-          ...(versionId !== undefined ? { versionId } : {}),
+      const item: LibraryItem = withMarker(
+        {
+          id: newIdValue,
+          recipe: forked,
+          ...(source.origin ? { origin: source.origin } : {}),
+          forkedFrom: {
+            id: source.id,
+            name: source.recipe.name,
+            ...(versionId !== undefined ? { versionId } : {}),
+          },
+          versions: commitVersion([], forked, {
+            id: newId(),
+            at,
+            author: meta?.author ?? 'fork',
+            note: meta?.note ?? `Forked from ${source.recipe.name}`,
+            ...(marker !== undefined ? { adaptedFor: marker } : {}),
+          }),
         },
-        versions: commitVersion([], forked, {
-          id: newId(),
-          at,
-          author: meta?.author ?? 'fork',
-          note: meta?.note ?? `Forked from ${source.recipe.name}`,
-        }),
-      }
+        marker,
+      )
       const next = [...items]
       next.splice(from + 1, 0, item)
       commit(next)
