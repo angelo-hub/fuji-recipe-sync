@@ -1,6 +1,6 @@
 {
   "name": "fuji-recipe-sync",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Companion app for the ESP32 Fuji recipe remote: the React Native app, the Bluetooth LE Nitro module and the shared recipe model",
   "license": "MIT",
