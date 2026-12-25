@@ -12,15 +12,19 @@ import {
   type CameraProfile,
   type LanguageModel,
   type Recipe,
+  type Source,
 } from '@fuji-sync/recipes'
 import { getFujiAi, type AiStatus, type FujiAi } from 'react-native-fuji-ai'
 import { create } from 'zustand'
 
 import { useLibrary } from './library'
+import { wikipediaLookup } from './lookup'
+import { storage } from './storage'
 
 // The recipe assistant: the phone's own language model when it has one (Apple
 // Intelligence, Gemini Nano), basic rule-based suggestions when it doesn't.
-// Nothing is sent anywhere. Conversations are per recipe and last for the
+// Nothing is sent anywhere unless Wikipedia lookups are turned on in Settings,
+// and then only the topic the model asks about. Conversations are per recipe and last for the
 // session; what you accept is saved in the recipe's history. The studio chat
 // (key STUDIO) writes new recipes with your library and the starters as references.
 
@@ -39,7 +43,11 @@ export interface ChatMessage {
   /** What became of the proposal or draft. */
   outcome?: 'applied' | 'forked' | 'added' | 'dismissed'
   error?: boolean
+  /** Pages the assistant looked up for this answer. */
+  sources?: Source[]
 }
+
+const LOOKUP_KEY = 'assistant.lookup'
 
 interface AssistantState {
   status: AiStatus | 'checking'
@@ -50,6 +58,9 @@ interface AssistantState {
   /** Turns per recipe id. */
   chats: Record<string, ChatMessage[]>
   busy: boolean
+  /** May the model look topics up on Wikipedia? Off by default. */
+  lookup: boolean
+  setLookup: (on: boolean) => void
   refresh: () => Promise<void>
   download: () => Promise<void>
   ask: (recipeId: string, recipe: Recipe, request: string, camera: CameraProfile) => Promise<void>
@@ -148,6 +159,12 @@ export const useAssistant = create<AssistantState>((set, get) => {
     backend: '',
     chats: {},
     busy: false,
+    lookup: storage.getBoolean(LOOKUP_KEY) ?? false,
+
+    setLookup: (on) => {
+      storage.set(LOOKUP_KEY, on)
+      set({ lookup: on })
+    },
 
     refresh: async () => {
       const ai = native()
@@ -185,12 +202,19 @@ export const useAssistant = create<AssistantState>((set, get) => {
       try {
         const proposal =
           get().status === 'available'
-            ? await runAgent(model, { recipe, request: text, history, camera })
+            ? await runAgent(model, {
+                recipe,
+                request: text,
+                history,
+                camera,
+                ...(get().lookup ? { lookup: wikipediaLookup } : {}),
+              })
             : suggestByRules(recipe, text, camera)
         answer(recipeId, epoch, {
           id: msgId(),
           role: 'assistant',
           text: proposal.reply,
+          ...(proposal.sources !== undefined ? { sources: proposal.sources } : {}),
           ...(proposal.changes.length > 0 ? { proposal, base: recipe } : {}),
         })
       } catch (e) {
@@ -224,10 +248,17 @@ export const useAssistant = create<AssistantState>((set, get) => {
           history,
           camera,
           taken: useLibrary.getState().items.map((i) => i.recipe.name),
+          ...(get().lookup ? { lookup: wikipediaLookup } : {}),
         }
         const result =
           get().status === 'available' ? await runStudio(model, req) : studioByRules(req)
-        answer(STUDIO, epoch, { id: msgId(), role: 'assistant', text: result.reply, draft: result })
+        answer(STUDIO, epoch, {
+          id: msgId(),
+          role: 'assistant',
+          text: result.reply,
+          draft: result,
+          ...(result.sources !== undefined ? { sources: result.sources } : {}),
+        })
       } catch (e) {
         answer(STUDIO, epoch, {
           id: msgId(),

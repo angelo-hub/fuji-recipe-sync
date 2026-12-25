@@ -1,6 +1,7 @@
 import type { AgentProposal } from './agent.ts'
 import { applySettings } from './agent.ts'
 import type { CameraProfile } from './cameras.ts'
+import { stockSketch, stocksIn } from './knowledge.ts'
 import { GRAINS, isMono, withDefaults, type Recipe, type SlotSettings } from './recipe.ts'
 import { diffRecipes } from './versions.ts'
 
@@ -134,8 +135,16 @@ export function suggestByRules(
   let set: Record<string, unknown> = {}
   const said: string[] = []
 
+  // "Like Portra 400": the stock's starting point first, then the words on top.
+  const stock = stocksIn(request)[0]
+  if (stock !== undefined) {
+    const { name: _name, shoot, ...look } = stockSketch(stock, camera)
+    set = { ...look, ...(shoot?.ev !== undefined ? { ev: shoot.ev[0] } : {}) }
+    said.push(`moved toward ${stock.name}`)
+  }
+
   if (MONO.test(text) && !/\b(colou?r|no (more )?(black|mono))\b/.test(text)) {
-    if (!isMono(base.film)) {
+    if (!isMono((set.film as Recipe['film'] | undefined) ?? base.film)) {
       const film = camera.films.includes('Acros') ? 'Acros' : 'Monochrome'
       set.film = film
       said.push(`switched to ${film}`)
@@ -159,7 +168,7 @@ export function suggestByRules(
       recipe: base,
       changes: [],
       reply:
-        'Basic suggestions understand things like "warmer", "less contrast", "more grain", "softer", "brighter" or "black and white". Try one of those.',
+        'Basic suggestions understand things like "warmer", "less contrast", "more grain", "softer", "brighter", "black and white" or a film stock such as "Portra 400". Try one of those.',
       notes: [],
     }
   }

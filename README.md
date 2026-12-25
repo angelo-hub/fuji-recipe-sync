@@ -77,8 +77,20 @@ draft; **Add to library** saves it, linked to the recipe it started from.
 
 Without an on-device model (older iPhones, Apple Intelligence off, Android phones
 without Gemini Nano) the assistant falls back to basic rules (`rules.ts`) that
-understand warmer/cooler, contrast, saturation, grain, softness, exposure and
-black and white.
+understand warmer/cooler, contrast, saturation, grain, softness, exposure,
+black and white and film stocks by name.
+
+**Film knowledge** (`knowledge.ts`): what each film simulation looks like and
+when it arrived, the sensor generations (Bayer, X-Trans I to V) and how recipes
+move between them, and ~20 classic stocks (Kodachrome, Portra, Tri-X, Superia,
+CineStill, …), each with a starting recipe. A request carries only the notes it
+names, at most five short lines; a named stock is also offered to the Studio as
+a reference, and the basic rules start from it.
+
+**Wikipedia lookups** (Settings → Assistant, off by default): the model may
+answer `{"lookup": "<topic>"}` once per request for a film or style it doesn't
+know; the app sends only that search term to Wikipedia, adds a short summary to
+the prompt, and links the page under the reply (`apps/fuji/lib/lookup.ts`).
 
 ## Prerequisites
 

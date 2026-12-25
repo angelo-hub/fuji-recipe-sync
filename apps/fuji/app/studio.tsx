@@ -172,6 +172,7 @@ export default function StudioScreen(): React.JSX.Element {
                 key={m.id}
                 error={m.error === true}
                 avatar={messages[i + 1]?.role !== 'assistant'}
+                {...(m.sources !== undefined ? { sources: m.sources } : {})}
                 below={
                   m.draft !== undefined ? (
                     <View className="gap-2">

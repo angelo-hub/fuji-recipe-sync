@@ -194,6 +194,7 @@ export default function AssistantScreen(): React.JSX.Element {
                 key={m.id}
                 error={m.error === true}
                 avatar={messages[i + 1]?.role !== 'assistant'}
+                {...(m.sources !== undefined ? { sources: m.sources } : {})}
                 below={
                   m.proposal !== undefined ? (
                     <ProposalCard

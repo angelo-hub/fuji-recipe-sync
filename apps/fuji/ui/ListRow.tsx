@@ -13,6 +13,8 @@ type Props = {
   onPress?: () => void
   last?: boolean
   chevron?: boolean
+  /** A control on the right, such as a Switch. */
+  trailing?: React.ReactNode
 }
 
 // One tappable row inside an unpadded Card: optional leading tile or swatch,
@@ -25,6 +27,7 @@ export function ListRow({
   onPress,
   last = false,
   chevron = onPress !== undefined,
+  trailing,
 }: Props): React.JSX.Element {
   return (
     <Pressable
@@ -55,6 +58,7 @@ export function ListRow({
       {detail !== undefined ? (
         <Text className="text-footnote text-neutral-500 dark:text-neutral-400">{detail}</Text>
       ) : null}
+      {trailing}
       {chevron ? <Icon name="chevron" size={13} /> : null}
       {last ? null : (
         // iOS insets the hairline to the text, past the leading icon.

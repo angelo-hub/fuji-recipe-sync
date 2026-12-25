@@ -2,10 +2,14 @@ import {
   applySettings,
   extractJson,
   generateWithRetry,
+  knowledgeGuide,
+  notesBlock,
   readSet,
   settingsGuide,
   type AgentTurn,
   type LanguageModel,
+  type Lookup,
+  type Source,
 } from './agent.ts'
 import type { CameraProfile } from './cameras.ts'
 import {
@@ -16,6 +20,7 @@ import {
   withDefaults,
   type Recipe,
 } from './recipe.ts'
+import { knowledgeFor, stockSketch, stocksIn } from './knowledge.ts'
 import { suggestByRules } from './rules.ts'
 import { parseRecipe } from './validate.ts'
 import { diffRecipes, uniqueName, type RecipeChange } from './versions.ts'
@@ -43,6 +48,8 @@ export interface StudioProposal {
   /** Settings that differ from where it started. */
   changes: RecipeChange[]
   notes: string[]
+  /** Pages the assistant looked up on the way. */
+  sources?: Source[]
 }
 
 /** References sent with a request. */
@@ -139,7 +146,7 @@ export function pickReferences(
   return scored.slice(0, max).map((s) => s.ref)
 }
 
-export function studioInstructions(camera: CameraProfile): string {
+export function studioInstructions(camera: CameraProfile, opts: { lookup?: boolean } = {}): string {
   return [
     `You write new Fujifilm film simulation recipes for a ${camera.name}.`,
     "You get reference recipes (the user's own and starters) and maybe a current draft.",
@@ -149,6 +156,9 @@ export function studioInstructions(camera: CameraProfile): string {
     `The name must be new, at most ${CAMERA_NAME_MAX} characters. Settings missing from a reference are 0 or off.`,
     '',
     ...settingsGuide(camera),
+    '',
+    ...knowledgeGuide(opts.lookup === true),
+    'A film stock the user names may be among the references as a starting point; it is a good base.',
     '',
     'Example. References include {"name":"Kodachrome 64","film":"Classic Chrome","wb_shift":[2,-5],"shadow":1}. User: "something like Kodachrome but for winter"',
     '{"reply": "Kodachrome 64 with a cooler white balance and softer shadows.", "name": "Winter Chrome", "base": "Kodachrome 64", "set": {"wb_shift": [-1, 2], "shadow": 0}}',
@@ -160,6 +170,7 @@ export function studioPrompt(
   refs: readonly Reference[],
   draft: Recipe | undefined,
   history: readonly AgentTurn[],
+  notes: readonly string[] = [],
 ): string {
   const lines = ['Reference recipes:', ...refs.map((r) => briefJson(r.recipe))]
   if (draft !== undefined) lines.push('', `Current draft: ${briefJson(draft)}`)
@@ -168,7 +179,7 @@ export function studioPrompt(
     lines.push('', 'Conversation so far:')
     for (const t of recent) lines.push(`${t.role === 'user' ? 'User' : 'You'}: ${t.text}`)
   }
-  lines.push('', `User: ${request.trim()}`)
+  lines.push(...notesBlock(notes), '', `User: ${request.trim()}`)
   return lines.join('\n')
 }
 
@@ -189,6 +200,28 @@ export interface StudioRequest {
   /** Names already in the library, so a new recipe gets its own. */
   taken: readonly string[]
   attempts?: number
+  /** Lets the model look a topic up once; leave out to keep everything on the phone. */
+  lookup?: Lookup
+}
+
+/**
+ * What goes with a studio request: the stocks it names as references (their
+ * starting points) ahead of the best-matching recipes, and the notes. The
+ * notes leave the starting points out, since the references carry them.
+ */
+export function studioContext(req: StudioRequest): { refs: Reference[]; notes: string[] } {
+  const stocks = stocksIn(req.request).slice(0, 2)
+  const stockRefs = stocks.map((s) => ({ recipe: stockSketch(s, req.camera) }))
+  const names = new Set(stockRefs.map((r) => key(r.recipe.name)))
+  const picked = pickReferences(req.request, req.references, req.camera).filter(
+    (r) => !names.has(key(r.recipe.name)),
+  )
+  const refs = [...stockRefs, ...picked].slice(0, STUDIO_REFERENCES)
+  const { lines } = knowledgeFor(req.request, req.camera, {
+    ...(req.draft !== undefined ? { film: req.draft.film } : {}),
+    sketches: false,
+  })
+  return { refs, notes: lines }
 }
 
 /** Reads one model answer into a new recipe; throws with what was wrong. */
@@ -243,18 +276,22 @@ export function readStudioReply(
 }
 
 /** Writes a new recipe (or refines the draft) with the model, retrying once with the problem. */
-export function runStudio(model: LanguageModel, req: StudioRequest): Promise<StudioProposal> {
-  const refs = pickReferences(req.request, req.references, req.camera)
-  return generateWithRetry(
+export async function runStudio(model: LanguageModel, req: StudioRequest): Promise<StudioProposal> {
+  const { refs, notes } = studioContext(req)
+  const sources: Source[] = []
+  const proposal = await generateWithRetry(
     model,
     {
-      instructions: studioInstructions(req.camera),
-      prompt: studioPrompt(req.request, refs, req.draft, req.history ?? []),
+      instructions: studioInstructions(req.camera, { lookup: req.lookup !== undefined }),
+      prompt: studioPrompt(req.request, refs, req.draft, req.history ?? [], notes),
       attempts: req.attempts,
       maxTokens: 400,
+      ...(req.lookup !== undefined ? { lookup: req.lookup } : {}),
+      onSource: (s) => sources.push(s),
     },
     (text) => readStudioReply(text, refs, req.draft, req.camera, req.taken),
   )
+  return sources.length > 0 ? { ...proposal, sources } : proposal
 }
 
 /**
@@ -262,12 +299,17 @@ export function runStudio(model: LanguageModel, req: StudioRequest): Promise<Stu
  * starts from the best-matching reference, then applies the basic rules.
  */
 export function studioByRules(req: StudioRequest): StudioProposal {
+  // A film stock by name starts from its starting point; the rest of the words apply on top.
+  const stock = req.draft === undefined ? stocksIn(req.request)[0] : undefined
   const ref =
-    req.draft === undefined
-      ? pickReferences(req.request, req.references, req.camera, 1)[0]
-      : undefined
+    stock !== undefined
+      ? { recipe: stockSketch(stock, req.camera) }
+      : req.draft === undefined
+        ? pickReferences(req.request, req.references, req.camera, 1)[0]
+        : undefined
   const start = req.draft ?? ref?.recipe ?? blankRecipe()
-  const p = suggestByRules(start, req.request, req.camera)
+  const rest = stock !== undefined ? req.request.replace(stock.test, ' ') : req.request
+  const p = suggestByRules(start, rest, req.camera)
   const name = req.draft !== undefined ? req.draft.name : freshName(start.name, req.taken)
   const recipe = { ...p.recipe, name }
   const changed = p.changes.length > 0
@@ -276,9 +318,11 @@ export function studioByRules(req: StudioRequest): StudioProposal {
     reply:
       req.draft !== undefined
         ? p.reply
-        : changed
-          ? `Started from ${start.name}: ${p.reply.charAt(0).toLowerCase()}${p.reply.slice(1)}`
-          : `${start.name} is the closest match I have. ${p.reply}`,
+        : stock !== undefined
+          ? `A ${stock.name} look: ${stock.look}.${changed ? ` Then I ${p.reply.charAt(0).toLowerCase()}${p.reply.slice(1)}` : ''}`
+          : changed
+            ? `Started from ${start.name}: ${p.reply.charAt(0).toLowerCase()}${p.reply.slice(1)}`
+            : `${start.name} is the closest match I have. ${p.reply}`,
     ...(ref !== undefined ? { basedOn: ref.recipe.name } : {}),
     changes: p.changes,
     notes: p.notes,

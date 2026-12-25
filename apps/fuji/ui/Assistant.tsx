@@ -4,10 +4,11 @@ import {
   describeShooting,
   type AgentProposal,
   type Film,
+  type Source,
   type StudioProposal,
 } from '@fuji-sync/recipes'
 import React, { useEffect } from 'react'
-import { Pressable, Text, TextInput, View } from 'react-native'
+import { Linking, Pressable, Text, TextInput, View } from 'react-native'
 import Animated, {
   FadeIn,
   FadeInDown,
@@ -72,10 +73,13 @@ export function AssistantBubble({
   avatar = true,
   error = false,
   below,
+  sources,
 }: {
   children: React.ReactNode
   avatar?: boolean
   error?: boolean
+  /** Pages looked up for this answer, linked under the text. */
+  sources?: readonly Source[]
   /** Shown under the bubble, aligned with it (a proposal, suggestions). */
   below?: React.ReactNode
 }): React.JSX.Element {
@@ -99,10 +103,35 @@ export function AssistantBubble({
           ) : (
             children
           )}
+          {sources !== undefined && sources.length > 0 ? <Sources sources={sources} /> : null}
         </View>
         {below}
       </View>
     </Entering>
+  )
+}
+
+/** "Wikipedia: Kodak Aerochrome", each opening the page. */
+function Sources({ sources }: { sources: readonly Source[] }): React.JSX.Element {
+  const { tint } = useThemeColors()
+  return (
+    <View className="mt-1.5 gap-1">
+      {sources.map((s) => (
+        <Pressable
+          key={s.url}
+          onPress={() => void Linking.openURL(s.url)}
+          hitSlop={6}
+          accessibilityRole="link"
+          accessibilityLabel={`Open ${s.title} on Wikipedia`}
+          className="flex-row items-center gap-1"
+        >
+          <Icon name="link" size={11} color={tint} />
+          <Text className="text-footnote" style={{ color: tint }} numberOfLines={1}>
+            Wikipedia: {s.title}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
   )
 }
 
