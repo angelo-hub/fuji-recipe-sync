@@ -12,6 +12,8 @@ import {
   probeCamera,
   readPtpString,
   readSlots,
+  restoreSlot,
+  type SlotBackup,
   writeSlot,
   readU16,
 } from './ptp.ts'
@@ -282,13 +284,13 @@ describe('slot write', () => {
   it('writes a recipe, verifies it and reads back the same settings', async () => {
     const cam = writableCamera()
     const steps: string[] = []
-    const { previous, written } = await writeSlot(
+    const { backup, written } = await writeSlot(
       cam.transact,
       1,
       { ...recipe, wb_shift: [-3, 5] },
       (s) => steps.push(s),
     )
-    expect(previous?.film).toBe('Provia')
+    expect(backup.recipe?.film).toBe('Provia')
     expect(written).not.toBeNull()
     expect(sameSettings(written!, { ...recipe, wb_shift: [-3, 5] })).toBe(true)
     expect(cam.names[1]).toBe('Cinestill 800T')
@@ -322,5 +324,85 @@ describe('slot write', () => {
     await expect(writeSlot(lossy, 2, { ...recipe, wb_shift: [-3, 5] })).rejects.toThrow(
       /Clarity reads back/,
     )
+  })
+})
+
+describe('undo and selection', () => {
+  function camera(initial: Record<number, number>, selected = 3) {
+    let slot = selected
+    const values: Record<number, Record<number, number>> = { 1: { ...initial }, 2: {}, 3: {} }
+    const names: Record<number, string> = { 1: 'Before', 2: '', 3: '' }
+    const refuse = new Set<string>()
+    const ok = (data = new ArrayBuffer(0)): PtpReply => ({ code: PTP_OK, params: [], data })
+    const no = (): PtpReply => ({ code: 0x2019, params: [], data: new ArrayBuffer(0) })
+    const u16 = (v: number): ArrayBuffer => new Uint8Array([v & 0xff, v >> 8]).buffer
+    const transact: PtpTransact = async (op, params, dataOut) => {
+      const code = params[0]!
+      if (op === 0x1016 && dataOut) {
+        if (refuse.has(`${code}:${readU16(dataOut)}`) || refuse.has(`${code}`)) return no()
+        if (code === FujiProp.Slot) slot = readU16(dataOut)
+        else if (code === FujiProp.SlotName) names[slot] = readPtpString(dataOut).value
+        else values[slot]![code] = readU16(dataOut)
+        return ok()
+      }
+      if (code === FujiProp.Mode) return ok(u16(6))
+      if (code === FujiProp.Slot) return ok(u16(slot))
+      if (code === FujiProp.SlotName) return ok(ptpString(names[slot]!))
+      return ok(u16(values[slot]![code] ?? 0))
+    }
+    return { transact, values, names, refuse, selected: () => slot }
+  }
+
+  // C1 under D-Range Priority (DR reads 0xFFFF) with custom white balance 1.
+  const ORIGINAL = {
+    [FujiProp.FilmSimulation]: 11,
+    [FujiProp.DrPriority]: 2,
+    [FujiProp.DynamicRange]: 0xffff,
+    [FujiProp.WhiteBalance]: 0x8008,
+    [FujiProp.Grain]: 1,
+  }
+
+  it('hands over the backup before writing, so a failed write can be undone exactly', async () => {
+    const cam = camera(ORIGINAL)
+    cam.refuse.add(`${FujiProp.Clarity}`)
+    let backup: SlotBackup | undefined
+    await expect(
+      writeSlot(cam.transact, 1, { name: 'New', film: 'Velvia', dr: 400 }, undefined, (b) => {
+        backup = b
+      }),
+    ).rejects.toThrow(/refused/)
+    expect(backup?.raw.drPriority).toBe(2)
+    expect(cam.values[1]![FujiProp.FilmSimulation]).toBe(2) // partly written
+    expect(cam.selected()).toBe(3)
+
+    cam.refuse.clear()
+    await restoreSlot(cam.transact, 1, backup!)
+    expect(cam.values[1]![FujiProp.FilmSimulation]).toBe(11)
+    expect(cam.values[1]![FujiProp.DrPriority]).toBe(2)
+    expect(cam.values[1]![FujiProp.WhiteBalance]).toBe(0x8008)
+    expect(cam.names[1]).toBe('Before')
+    expect(cam.selected()).toBe(3)
+  })
+
+  it('puts the selection back even when the last slot was refused', async () => {
+    const cam = camera(ORIGINAL, 3)
+    cam.refuse.add(`${FujiProp.Slot}:3`)
+    // Reading C1 and C2 leaves the camera on C2; selecting C3 back is refused, which is reported.
+    await expect(readSlots(cam.transact, [1, 2, 3])).rejects.toThrow(/put the camera back on C3/)
+    expect(cam.selected()).toBe(2)
+    // Once the camera takes it again, a read ends on the slot it started on.
+    cam.refuse.clear()
+    const out = await readSlots(cam.transact, [1, 3])
+    expect(out).toHaveLength(2)
+    expect(cam.selected()).toBe(2)
+  })
+
+  it('reports a write that worked but could not restore the selection', async () => {
+    const cam = camera(ORIGINAL, 2)
+    cam.refuse.add(`${FujiProp.Slot}:2`)
+    await expect(writeSlot(cam.transact, 1, { name: 'New', film: 'Velvia' })).rejects.toThrow(
+      /put the camera back on C2/,
+    )
+    expect(cam.values[1]![FujiProp.FilmSimulation]).toBe(2)
   })
 })

@@ -189,6 +189,9 @@ export interface RawSlot {
   /** Undefined when the camera refused the read (the firmware treats that as 0). */
   nr?: number
   clarity: number
+  /** D-Range Priority and Smooth Skin, kept so Undo can put them back. Undefined if refused. */
+  drPriority?: number
+  smoothSkin?: number
 }
 
 const FILM_CODES = [
@@ -310,11 +313,17 @@ export async function readRawSlot(transact: PtpTransact): Promise<RawSlot> {
     clarity: await g(FujiProp.Clarity),
     name: '',
   }
-  try {
-    raw.nr = await g(FujiProp.NoiseReduction)
-  } catch {
-    // The firmware reads a refused NR as 0 too.
+  const optional = async (code: number): Promise<number | undefined> => {
+    try {
+      return await g(code)
+    } catch {
+      return undefined
+    }
   }
+  // The firmware reads a refused NR as 0 too.
+  raw.nr = await optional(FujiProp.NoiseReduction)
+  raw.drPriority = await optional(FujiProp.DrPriority)
+  raw.smoothSkin = await optional(FujiProp.SmoothSkin)
   try {
     raw.name = readPtpString(await getProp(transact, FujiProp.SlotName)).value
   } catch {
@@ -348,11 +357,23 @@ export async function readSlots(
       onSlot?.(content)
     }
   } finally {
-    if (before !== slots[slots.length - 1]) {
-      await setPropU16(transact, FujiProp.Slot, before).catch(() => {})
-    }
+    // Whatever the last read did, the camera ends on the slot it started on.
+    await restoreSelection(transact, before)
   }
   return out
+}
+
+/** Selects `slot` again if the camera is on another one, and checks it took. */
+async function restoreSelection(transact: PtpTransact, slot: number): Promise<void> {
+  if ((await getU16(transact, FujiProp.Slot)) === slot) return
+  try {
+    await selectSlot(transact, slot)
+  } catch (e) {
+    throw new PtpError(
+      `Could not put the camera back on C${slot}: ${e instanceof Error ? e.message : String(e)}`,
+      e instanceof PtpError ? e.code : PTP_OK,
+    )
+  }
 }
 
 // ---------------------------------------------------------------- slot write
@@ -433,36 +454,88 @@ export function encodePtpString(value: string): ArrayBuffer {
   return out
 }
 
+/**
+ * A slot's contents as the camera reported them, for Undo. The raw values put
+ * back exactly what was there, including what a recipe can't hold (Auto DR,
+ * custom white balance, D-Range Priority).
+ */
+export interface SlotBackup {
+  raw: RawSlot
+  /** The same contents as a recipe, for display. Null when the slot was empty. */
+  recipe: Recipe | null
+}
+
 export interface SlotWrite {
-  /** What the slot held before, for undo. Null when it was empty or unreadable. */
-  previous: Recipe | null
+  backup: SlotBackup
   /** The slot read back after the write. */
   written: Recipe | null
 }
 
+/** The property writes that put a backup's raw values back, in the camera's order. */
+export function encodeBackup(raw: RawSlot): SlotStep[] {
+  if (FILM_CODES[raw.film] === undefined) throw new RangeError('The backup is of an empty slot')
+  const mono = MONO_CODES.has(raw.film)
+  const steps: SlotStep[] = [{ code: FujiProp.FilmSimulation, value: raw.film, label: 'Film sim' }]
+  if (raw.drPriority !== undefined)
+    steps.push({ code: FujiProp.DrPriority, value: raw.drPriority, label: 'D-Range Pri' })
+  // 0xFFFF is how the camera reports DR under Auto or D-Range Priority: not writable.
+  if (raw.dr !== 0xffff)
+    steps.push({ code: FujiProp.DynamicRange, value: raw.dr, label: 'Dyn range' })
+  steps.push({ code: FujiProp.Grain, value: raw.grain, label: 'Grain' })
+  if (!mono) {
+    steps.push({ code: FujiProp.ColorChrome, value: raw.colorChrome, label: 'Color Chrome' })
+    steps.push({ code: FujiProp.FxBlue, value: raw.fxBlue, label: 'CC FX Blue' })
+  }
+  if (raw.smoothSkin !== undefined)
+    steps.push({ code: FujiProp.SmoothSkin, value: raw.smoothSkin, label: 'Smooth skin' })
+  steps.push({ code: FujiProp.WhiteBalance, value: raw.wb, label: 'White bal' })
+  if (raw.wb === WB_KELVIN)
+    steps.push({ code: FujiProp.Kelvin, value: raw.kelvin, label: 'Kelvin' })
+  if (!mono) {
+    steps.push({ code: FujiProp.WbShiftRed, value: raw.wbRed, label: 'WB shift R' })
+    steps.push({ code: FujiProp.WbShiftBlue, value: raw.wbBlue, label: 'WB shift B' })
+  }
+  steps.push({ code: FujiProp.Highlight, value: raw.highlight, label: 'Highlight' })
+  steps.push({ code: FujiProp.Shadow, value: raw.shadow, label: 'Shadow' })
+  if (!mono) steps.push({ code: FujiProp.Color, value: raw.color, label: 'Color' })
+  steps.push({ code: FujiProp.Sharpness, value: raw.sharpness, label: 'Sharpness' })
+  if (raw.nr !== undefined)
+    steps.push({ code: FujiProp.NoiseReduction, value: raw.nr, label: 'Noise red' })
+  steps.push({ code: FujiProp.Clarity, value: raw.clarity, label: 'Clarity' })
+  return steps
+}
+
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
 /**
- * Writes a recipe into a custom slot and verifies it by reading every value
- * back. Progress steps: "backup", "name", the property labels, "verify". The
- * slot that was selected before is selected again at the end.
+ * The write sequence shared by writeSlot and restoreSlot: back up, name, each
+ * property 20 ms apart, then read every value back. `onBackup` gets the
+ * backup before anything is written, so a write that fails halfway can still
+ * be undone. The slot that was selected before is selected again, and a
+ * failure to do that is reported (with the write's own error, if any).
  */
-export async function writeSlot(
+async function writeSteps(
   transact: PtpTransact,
   slot: Slot,
-  recipe: Recipe,
+  name: string,
+  steps: SlotStep[],
   onStep?: (step: string) => void,
+  onBackup?: (backup: SlotBackup) => void,
 ): Promise<SlotWrite> {
   const mode = await getU16(transact, FujiProp.Mode)
   if (mode !== FUJI_MODE_RAW_CONV_BACKUP)
     throw new PtpError('Set the camera to USB RAW CONV./BACKUP RESTORE first', PTP_OK)
-  const steps = encodeRecipe(recipe)
-  const name = cameraName(recipe.name)
   const before = await getU16(transact, FujiProp.Slot)
+  let result: SlotWrite | undefined
+  let failure: unknown
   try {
     onStep?.('backup')
     await selectSlot(transact, slot)
-    const previous = decodeSlot(slot, await readRawSlot(transact)).recipe
+    const raw = await readRawSlot(transact)
+    const backup: SlotBackup = { raw, recipe: decodeSlot(slot, raw).recipe }
+    onBackup?.(backup)
 
     onStep?.('name')
     const r = await transact(
@@ -491,9 +564,40 @@ export async function writeSlot(
     const back = readPtpString(await getProp(transact, FujiProp.SlotName)).value
     if (back !== name) throw new PtpError(`The name reads back "${back}", wrote "${name}"`, PTP_OK)
 
-    const written = decodeSlot(slot, await readRawSlot(transact)).recipe
-    return { previous, written }
-  } finally {
-    if (before !== slot) await setPropU16(transact, FujiProp.Slot, before).catch(() => {})
+    result = { backup, written: decodeSlot(slot, await readRawSlot(transact)).recipe }
+  } catch (e) {
+    failure = e
   }
+  try {
+    await restoreSelection(transact, before)
+  } catch (e) {
+    if (failure === undefined) throw e
+    throw new PtpError(`${errorText(failure)}. ${errorText(e)}`, PTP_OK)
+  }
+  if (failure !== undefined) throw failure
+  return result!
+}
+
+/**
+ * Writes a recipe into a custom slot and verifies it by reading every value
+ * back. Progress steps: "backup", "name", the property labels, "verify".
+ */
+export function writeSlot(
+  transact: PtpTransact,
+  slot: Slot,
+  recipe: Recipe,
+  onStep?: (step: string) => void,
+  onBackup?: (backup: SlotBackup) => void,
+): Promise<SlotWrite> {
+  return writeSteps(transact, slot, cameraName(recipe.name), encodeRecipe(recipe), onStep, onBackup)
+}
+
+/** Puts a backup back into its slot exactly as it was read. */
+export function restoreSlot(
+  transact: PtpTransact,
+  slot: Slot,
+  backup: SlotBackup,
+  onStep?: (step: string) => void,
+): Promise<SlotWrite> {
+  return writeSteps(transact, slot, backup.raw.name, encodeBackup(backup.raw), onStep)
 }

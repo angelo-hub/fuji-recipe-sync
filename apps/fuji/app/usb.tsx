@@ -14,6 +14,8 @@ import {
   type SlotContent,
   summary,
   uniqueName,
+  restoreSlot,
+  type SlotBackup,
   writeSlot,
 } from '@fuji-sync/recipes'
 import { useRouter } from 'expo-router'
@@ -85,8 +87,9 @@ export default function DirectUsb(): React.JSX.Element {
   const [model, setModel] = useState(usb.model)
   const [probe, setProbe] = useState<CameraProbe | null>(null)
   const [slots, setSlots] = useState<SlotContent[]>([])
-  // What each slot held before this screen's last write to it, for undo.
-  const [previous, setPrevious] = useState<Partial<Record<Slot, Recipe | null>>>({})
+  // What each slot held before this connection's last write to it, for undo.
+  // Cleared with the connection, so one camera's backup never reaches another.
+  const [backups, setBackups] = useState<Partial<Record<Slot, SlotBackup>>>({})
   const [writing, setWriting] = useState<{ slot: Slot; name: string; step: string } | null>(null)
   const items = useLibrary((s) => s.items)
   const router = useRouter()
@@ -110,6 +113,7 @@ export default function DirectUsb(): React.JSX.Element {
       if (s !== 'ready') {
         setProbe(null)
         setSlots([])
+        setBackups({})
       }
     })
     return () => {
@@ -124,6 +128,7 @@ export default function DirectUsb(): React.JSX.Element {
     note('disconnect')
     usb.close()
     setBusy(false)
+    setBackups({})
   }
 
   const transact = logged(
@@ -178,26 +183,52 @@ export default function DirectUsb(): React.JSX.Element {
     router.push({ pathname: '/recipe/[id]', params: { id } })
   }
 
-  const write = async (slot: Slot, recipe: Recipe, undo = false): Promise<void> => {
-    const name = cameraName(recipe.name)
+  // Writes a recipe, or puts a backup back (undo). A completion that lands
+  // after Disconnect belongs to the old connection and is dropped.
+  const write = async (slot: Slot, what: Recipe | SlotBackup): Promise<void> => {
+    const undo = 'raw' in what
+    const name = undo ? what.raw.name || `C${slot}` : cameraName(what.name)
+    const mine = session.current
+    const current = (): boolean => session.current === mine
     setWriting({ slot, name, step: '' })
     note(`${undo ? 'undo' : 'write'} C${slot} <- ${name}`)
+    const onStep = (step: string): void => {
+      if (current()) setWriting({ slot, name, step })
+    }
     try {
-      const result = await writeSlot(transact, slot, recipe, (step) =>
-        setWriting({ slot, name, step }),
-      )
-      if (!undo) setPrevious((p) => ({ ...p, [slot]: result.previous }))
-      else setPrevious((p) => ({ ...p, [slot]: undefined }))
+      const result = undo
+        ? await restoreSlot(transact, slot, what, onStep)
+        : await writeSlot(transact, slot, what, onStep, (backup) => {
+            // Kept before anything is written, so a failed write can be undone.
+            if (current() && backup.recipe !== null) setBackups((b) => ({ ...b, [slot]: backup }))
+          })
+      if (!current()) return
+      if (undo) setBackups(({ [slot]: _done, ...rest }) => rest)
       setSlots((all) => all.map((c) => (c.slot === slot ? { slot, recipe: result.written } : c)))
+      // The probe card shows the selected slot's name.
+      setProbe((p) =>
+        p !== null && p.slot.ok && p.slot.value === slot
+          ? { ...p, slotName: { ok: true, value: result.written?.name ?? '' } }
+          : p,
+      )
       haptic('success')
       showToast(undo ? `C${slot} is back to "${name}"` : `"${name}" is on C${slot}`, 'success')
     } catch (e) {
+      if (!current()) return
       const message = e instanceof Error ? e.message : String(e)
       note(`write failed: ${message}`)
+      // Part of the write may have landed: don't show the old recipe as the slot's contents.
+      setSlots((all) =>
+        all.map((c) =>
+          c.slot === slot
+            ? { slot, recipe: null, error: 'Unknown after a failed write. Read the slots again.' }
+            : c,
+        ),
+      )
       haptic('error')
       showToast(`Writing C${slot} failed: ${message}`, 'error')
     } finally {
-      setWriting(null)
+      if (current()) setWriting(null)
     }
   }
 
@@ -205,7 +236,9 @@ export default function DirectUsb(): React.JSX.Element {
     const now = content.recipe
     Alert.alert(
       `Write "${cameraName(recipe.name)}" to C${content.slot}?`,
-      `This replaces ${now !== null ? `"${cameraName(now.name)}"` : 'the slot'} on the camera. You can undo it from this screen.`,
+      now !== null
+        ? `This replaces "${cameraName(now.name)}" on the camera. You can undo it from this screen.`
+        : 'The slot is empty.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Write', onPress: () => void write(content.slot, recipe) },
@@ -262,8 +295,8 @@ export default function DirectUsb(): React.JSX.Element {
           canWrite={state === 'ready' && writing === null && !busy}
           writing={writing?.slot === c.slot ? writing : null}
           onWrite={(recipe) => confirmWrite(c, recipe)}
-          undoTo={previous[c.slot]}
-          onUndo={(recipe) => void write(c.slot, recipe, true)}
+          undoTo={backups[c.slot]}
+          onUndo={(backup) => void write(c.slot, backup)}
         />
       ))}
 
@@ -271,12 +304,16 @@ export default function DirectUsb(): React.JSX.Element {
         <Button
           title={state === 'ready' ? 'Read again' : 'Connect and read'}
           loading={busy}
+          // A read selects slots: it must not run in the middle of a write.
+          disabled={writing !== null}
           onPress={() => void connectAndRead()}
         />
         {state === 'ready' || busy ? (
           <Button
             title={state === 'ready' ? 'Disconnect' : 'Cancel'}
             variant="secondary"
+            // Disconnecting mid-write would leave the slot half written.
+            disabled={writing !== null}
             onPress={disconnect}
           />
         ) : null}
@@ -339,8 +376,8 @@ function SlotCard({
   writing: { name: string; step: string } | null
   onWrite: (recipe: Recipe) => void
   /** Set after a write from this screen: what to put back. */
-  undoTo: Recipe | null | undefined
-  onUndo: (recipe: Recipe) => void
+  undoTo: SlotBackup | undefined
+  onUndo: (backup: SlotBackup) => void
 }): React.JSX.Element {
   const { slot, recipe, error } = content
   const { tint } = useThemeColors()
@@ -391,7 +428,7 @@ function SlotCard({
           />
           {undoTo ? (
             <Button
-              title={`Undo: put back "${cameraName(undoTo.name)}"`}
+              title={`Undo: put back "${cameraName(undoTo.recipe?.name ?? undoTo.raw.name)}"`}
               variant="secondary"
               disabled={!canWrite}
               onPress={() => onUndo(undoTo)}
