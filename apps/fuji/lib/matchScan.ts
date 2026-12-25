@@ -81,6 +81,8 @@ const taggedAssets = (): Set<string> =>
 
 /** Deletes the RAF previews that neither a tag nor these scan results show. */
 const sweep = (s: Pick<MatchScanState, 'matched' | 'unmatched'>): void => {
+  // Saved tags that couldn't be read still own their previews.
+  if (!usePhotos.getState().tagsKnown) return
   sweepPreviews([
     ...usePhotos.getState().photos.flatMap((p) => (p.asset ? [p.asset.uri] : [])),
     ...s.matched.map((p) => p.photo.uri),

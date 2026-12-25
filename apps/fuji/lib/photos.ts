@@ -2,7 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
 import { create } from 'zustand'
 
-import { readJson, writeJson } from '@/lib/storage'
+import { readJson, storage, writeJson } from '@/lib/storage'
 import { newId } from '@/lib/sync'
 
 // Photos tagged with a recipe. Two kinds:
@@ -40,6 +40,12 @@ export function photoUri(p: TaggedPhoto): string {
 
 interface PhotoStore {
   photos: TaggedPhoto[]
+  /**
+   * False when saved tags were there but couldn't be read: `photos` is then
+   * empty without meaning "no tags", so nothing may delete files on its word
+   * (the RAF preview sweep) until a launch reads them.
+   */
+  tagsKnown: boolean
   /** Opens the picker and tags what the user chose; returns how many were added. */
   pick: (recipeId: string) => Promise<number>
   /** Tags library photos with recipes, skipping ones already tagged; returns how many. */
@@ -61,13 +67,21 @@ function deleteFile(p: TaggedPhoto): void {
   }
 }
 
+function load(): Pick<PhotoStore, 'photos' | 'tagsKnown'> {
+  if (!storage.contains(KEY)) return { photos: [], tagsKnown: true }
+  const stored = readJson<unknown>(KEY)
+  return Array.isArray(stored)
+    ? { photos: stored as TaggedPhoto[], tagsKnown: true }
+    : { photos: [], tagsKnown: false }
+}
+
 export const usePhotos = create<PhotoStore>((set, get) => {
   const commit = (photos: TaggedPhoto[]): void => {
     writeJson(KEY, photos)
     set({ photos })
   }
   return {
-    photos: readJson<TaggedPhoto[]>(KEY) ?? [],
+    ...load(),
     pick: async (recipeId) => {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
