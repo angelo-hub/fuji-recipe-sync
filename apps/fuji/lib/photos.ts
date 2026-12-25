@@ -5,37 +5,52 @@ import { create } from 'zustand'
 import { readJson, writeJson } from '@/lib/storage'
 import { newId } from '@/lib/sync'
 
-// Photos tagged with a recipe. Picking uses the system photo picker, which needs
-// no library permission; each pick is copied into the app's documents folder so
-// it stays even if the original is deleted from Photos.
+// Photos tagged with a recipe. Two kinds:
+// - picked with the system photo picker (no library permission): copied into the
+//   app's documents folder, so they stay even if deleted from Photos;
+// - found by "Match photos" in the library: referenced by their library id, not
+//   copied (RAWs are tens of MB), and shown through the library's own previews.
 
 export interface TaggedPhoto {
   id: string
   recipeId: string
-  /** File name inside the app's photos folder. */
-  file: string
+  /** File name inside the app's photos folder (picked photos). */
+  file?: string
+  /** Library photo: its asset id and a URI an <Image> can show (ph:// on iOS). */
+  asset?: { id: string; uri: string }
   width: number
   height: number
   addedAt: number
+}
+
+/** A library photo to tag, from the matcher. */
+export interface LibraryPhoto {
+  assetId: string
+  uri: string
+  width: number
+  height: number
 }
 
 const KEY = 'photos'
 const dir = (): Directory => new Directory(Paths.document, 'photos')
 
 export function photoUri(p: TaggedPhoto): string {
-  return new File(dir(), p.file).uri
+  return p.asset?.uri ?? new File(dir(), p.file ?? '').uri
 }
 
 interface PhotoStore {
   photos: TaggedPhoto[]
   /** Opens the picker and tags what the user chose; returns how many were added. */
   pick: (recipeId: string) => Promise<number>
+  /** Tags library photos with recipes, skipping ones already tagged; returns how many. */
+  tagLibrary: (tags: { recipeId: string; photo: LibraryPhoto }[]) => number
   remove: (id: string) => void
   /** Drops a recipe's photos, files included (the recipe was deleted). */
   removeRecipe: (recipeId: string) => void
 }
 
 function deleteFile(p: TaggedPhoto): void {
+  if (p.file === undefined) return // a library photo: nothing of ours to delete
   try {
     const f = new File(dir(), p.file)
     if (f.exists) f.delete()
@@ -77,6 +92,22 @@ export const usePhotos = create<PhotoStore>((set, get) => {
         })
       }
       commit([...added, ...get().photos])
+      return added.length
+    },
+    tagLibrary: (tags) => {
+      const known = new Set(get().photos.flatMap((p) => (p.asset ? [p.asset.id] : [])))
+      const now = Date.now()
+      const added: TaggedPhoto[] = tags
+        .filter((t) => !known.has(t.photo.assetId))
+        .map((t, i) => ({
+          id: newId(),
+          recipeId: t.recipeId,
+          asset: { id: t.photo.assetId, uri: t.photo.uri },
+          width: t.photo.width,
+          height: t.photo.height,
+          addedAt: now - i,
+        }))
+      if (added.length > 0) commit([...added, ...get().photos])
       return added.length
     },
     remove: (id) => {

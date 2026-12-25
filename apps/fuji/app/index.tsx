@@ -17,6 +17,7 @@ import { useCamera } from '@/lib/camera'
 import { haptic } from '@/lib/haptics'
 import { useLibrary } from '@/lib/library'
 import { useLink, useSyncStatus } from '@/lib/link'
+import { useMatchScan } from '@/lib/matchScan'
 import type { SyncStatus } from '@/lib/sync'
 import { photoUri, usePhotos } from '@/lib/photos'
 import { useThemeColors, type SystemColor } from '@/lib/theme'
@@ -30,6 +31,7 @@ import { FilmCarousel } from '@/ui/FilmCarousel'
 import { Icon, type IconName } from '@/ui/Icon'
 import { IconTile } from '@/ui/IconTile'
 import { ListRow } from '@/ui/ListRow'
+import { ProgressBar } from '@/ui/ProgressBar'
 import type { Tone } from '@/ui/StatusDot'
 
 // Home: a large title with your camera, the remote and the camera behind it
@@ -147,6 +149,7 @@ export default function Home(): React.JSX.Element {
   const photos = usePhotos((s) => s.photos)
   const myCamera = useCamera((s) => s.camera)
   const sync = useSyncStatus()
+  const scan = useMatchScan()
 
   const connected = linkState === 'connected'
   const r = remoteLine(linkState, remote?.name)
@@ -299,6 +302,30 @@ export default function Home(): React.JSX.Element {
           onPress={() => router.push('/import')}
         />
       </View>
+
+      <Card index={1} padded={false}>
+        <ListRow
+          leading={<IconTile name="photos" color="indigo" />}
+          title="Match photos to recipes"
+          subtitle={
+            scan.phase === 'scanning'
+              ? scan.total > 0
+                ? `Reading ${scan.scanned} of ${scan.total} · ${scan.matched.length} found`
+                : 'Looking for photos…'
+              : scan.phase === 'done' && scan.selected.size > 0
+                ? `${scan.selected.size} photos ready to tag`
+                : 'Find shots in your library by the settings your camera recorded'
+          }
+          detail={scan.phase === 'done' && scan.selected.size > 0 ? 'Review' : undefined}
+          onPress={() => router.push('/match')}
+          last={scan.phase !== 'scanning'}
+        />
+        {scan.phase === 'scanning' ? (
+          <View className="px-4 pb-3.5 pl-[58px]">
+            <ProgressBar value={scan.total > 0 ? scan.scanned / scan.total : null} height={4} />
+          </View>
+        ) : null}
+      </Card>
 
       {recent.length > 0 ? (
         <Card title="Recent photos" index={1} padded={false}>
