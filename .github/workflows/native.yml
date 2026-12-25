@@ -2,37 +2,27 @@
 # .xcarchive on macOS (the only job that needs a Mac). Both are uploaded as
 # workflow artifacts; nothing is signed for a store or published yet.
 #
+# They run only when a release is cut (release-please.yml calls this after its
+# release PR is merged), or by hand from the Actions tab. PRs and ordinary
+# pushes to main get the JS checks in ci.yml, not a 2x60-minute native build.
+#
 # The native projects are not committed (expo prebuild generates them), so each
 # job prebuilds first. What makes the reruns fast:
 #  - pnpm store (setup-node), Gradle caches + build cache (setup-gradle), the
 #    Android NDK/CMake the build downloads, CocoaPods downloads and Pods/
 #  - ccache for the C++ in both builds (React Native, Hermes glue, the Nitro
 #    modules); React Native itself comes precompiled on iOS
-#  - caches are written only from main, so PRs read them without filling the
-#    repo's 10 GB with per-branch copies
+#  - caches are written only from main, so manual runs on other branches read
+#    them without filling the repo's 10 GB with per-branch copies
 name: Native builds
 
 on:
-  pull_request:
-    paths: &native-paths
-      - 'apps/**'
-      - 'packages/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - '.npmrc'
-      - '.tool-versions'
-      - '.github/workflows/native.yml'
-  push:
-    branches: [main]
-    paths: *native-paths
   workflow_dispatch:
-  # So a release workflow can build the same artifacts once publishing is added.
   workflow_call:
 
 concurrency:
   group: native-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -41,7 +31,7 @@ env:
   # app.config.ts reads these: the store build number (versionCode /
   # CFBundleVersion) climbs with every run. The version comes from app.json.
   APP_BUILD_NUMBER: ${{ github.run_number }}
-  SAVE_CACHE: ${{ github.event_name != 'pull_request' }}
+  SAVE_CACHE: ${{ github.ref == 'refs/heads/main' }}
   EXPO_NO_TELEMETRY: 1
   CI: true
 
