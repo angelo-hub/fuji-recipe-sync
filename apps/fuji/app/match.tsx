@@ -196,9 +196,19 @@ export default function MatchPhotos(): React.JSX.Element {
   const scanning = phase === 'scanning'
 
   const confirm = (): void => {
-    const n = tag()
+    const { tagged: n, changed } = tag()
+    const done = n === 1 ? '1 photo tagged' : `${n} photos tagged`
+    if (changed > 0) {
+      // Stay: the changed photos are shown as they match now, for another look.
+      haptic('warn')
+      showToast(
+        `${done}. ${changed === 1 ? '1 photo' : `${changed} photos`} no longer match the way they did, because a recipe changed. Check them again.`,
+        'error',
+      )
+      return
+    }
     haptic('success')
-    showToast(n === 1 ? '1 photo tagged' : `${n} photos tagged`, 'success')
+    showToast(done, 'success')
     router.back()
   }
 

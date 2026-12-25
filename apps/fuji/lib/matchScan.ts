@@ -1,4 +1,4 @@
-import { groupLooks, matchShot, uniqueName, type Look } from '@fuji-sync/recipes'
+import { compareShot, groupLooks, matchShot, uniqueName, type Look } from '@fuji-sync/recipes'
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
 
 import { haptic } from '@/lib/haptics'
@@ -41,8 +41,13 @@ interface MatchScanState {
   toggle: (assetId: string) => void
   /** Ticks or unticks several photos at once (a whole group, or everything). */
   setSelected: (assetIds: string[], on: boolean) => void
-  /** Tags the ticked photos; returns how many were added. */
-  tag: () => number
+  /**
+   * Tags the ticked photos with the recipe they were reviewed under. A photo
+   * whose recipe was deleted or edited since, so that it no longer matches the
+   * way it was shown, isn't tagged: it is matched again and unticked for
+   * another look. Returns how many were tagged and how many changed.
+   */
+  tag: () => { tagged: number; changed: number }
   /**
    * Adds a look to the library as a recipe; its photos become exact matches,
    * ticked. Returns the recipe's name, or null when the library is full.
@@ -150,18 +155,39 @@ const createStore = (): UseBoundStore<StoreApi<MatchScanState>> =>
       }),
     tag: () => {
       const { matched, selected } = get()
-      // A recipe deleted since the scan can't be tagged.
-      const live = new Set(useLibrary.getState().items.map((i) => i.id))
-      const n = usePhotos.getState().tagLibrary(
-        matched.flatMap((s) => {
-          const best = s.candidates.find((c) => live.has(c.item.id))
-          return selected.has(s.photo.assetId) && best !== undefined
-            ? [{ recipeId: best.item.id, photo: s.photo }]
-            : []
-        }),
+      const items = useLibrary.getState().items
+      const byId = new Map(items.map((i) => [i.id, i]))
+      const sameMatch = (p: ScannedPhoto): boolean => {
+        const reviewed = p.candidates[0]
+        const item = reviewed && byId.get(reviewed.item.id)
+        if (!item) return false
+        const now = compareShot(p.shot, item.recipe)
+        return (
+          now !== null &&
+          JSON.stringify(now.diffs.map((d) => [d.field, d.got])) ===
+            JSON.stringify(reviewed.match.diffs.map((d) => [d.field, d.got]))
+        )
+      }
+      const ticked = matched.filter((p) => selected.has(p.photo.assetId))
+      const ok = ticked.filter(sameMatch)
+      const changed = new Set(ticked.filter((p) => !ok.includes(p)).map((p) => p.photo.assetId))
+      const tagged = usePhotos
+        .getState()
+        .tagLibrary(ok.map((p) => ({ recipeId: p.candidates[0]!.item.id, photo: p.photo })))
+      if (changed.size === 0) {
+        set({ selected: new Set() })
+        return { tagged, changed: 0 }
+      }
+      // Show the changed photos as they match now, unticked.
+      const rematched = matched.map((p) =>
+        changed.has(p.photo.assetId) ? { ...p, candidates: matchShot(p.shot, items) } : p,
       )
-      set({ selected: new Set() })
-      return n
+      set((s) => ({
+        matched: rematched.filter((p) => p.candidates.length > 0),
+        unmatched: [...s.unmatched, ...rematched.filter((p) => p.candidates.length === 0)],
+        selected: new Set(),
+      }))
+      return { tagged, changed: changed.size }
     },
     saveLook: (look) => {
       const library = useLibrary.getState()

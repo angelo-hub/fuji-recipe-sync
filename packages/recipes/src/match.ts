@@ -149,18 +149,23 @@ export interface Look<T> {
 
 /**
  * Groups photos by look and writes each look as a recipe. Settings a photo
- * doesn't record stay out (the camera's defaults apply). Dynamic range is the
- * highest DR set by hand in the group, since the camera drops to a lower one
- * below its minimum ISO; Auto DR leaves it alone (0). Biggest groups first.
+ * doesn't record stay out (the camera's defaults apply). Photos of one look
+ * are split by dynamic range so every photo matches its look's recipe exactly:
+ * a lower DR set by hand stays with a higher one only when the ISO explains it
+ * (below the higher DR's minimum), and Auto DR gets a look that leaves DR alone
+ * (0). Biggest groups first.
  */
 export function groupLooks<T>(items: readonly T[], shotOf: (item: T) => FujiShot): Look<T>[] {
-  const looks = new Map<string, Look<T>>()
+  const groups = new Map<
+    string,
+    { recipe: Recipe; wbCustom?: number; entries: { item: T; shot: FujiShot; dr: number }[] }
+  >()
   for (const item of items) {
     const shot = shotOf(item)
     const key = lookKey(shot)
     if (key === null || shot.film === undefined) continue
-    let look = looks.get(key)
-    if (look === undefined) {
+    let group = groups.get(key)
+    if (group === undefined) {
       const mono = MONO_FILMS.has(shot.film)
       const recipe: Recipe = { name: shot.film, film: shot.film, dr: 0 }
       if (shot.grain !== undefined) recipe.grain = shot.grain
@@ -175,17 +180,38 @@ export function groupLooks<T>(items: readonly T[], shotOf: (item: T) => FujiShot
         const v = shot[k]
         if (v !== undefined) recipe[k] = v
       }
-      look = {
-        key,
+      group = {
         recipe,
-        items: [],
+        entries: [],
         ...(shot.wb_custom !== undefined ? { wbCustom: shot.wb_custom } : {}),
       }
-      looks.set(key, look)
+      groups.set(key, group)
     }
-    if (shot.dr_setting === 'manual' && shot.dr_priority !== true && shot.dr !== undefined)
-      look.recipe.dr = Math.max(look.recipe.dr ?? 0, shot.dr) as Recipe['dr']
-    look.items.push(item)
+    const manual =
+      shot.dr_setting === 'manual' && shot.dr_priority !== true && shot.dr !== undefined
+    group.entries.push({ item, shot, dr: manual ? shot.dr! : 0 })
   }
-  return [...looks.values()].sort((a, b) => b.items.length - a.items.length)
+
+  const looks: Look<T>[] = []
+  for (const [key, group] of groups) {
+    // Highest DR set by hand first: it is what the photographer chose, and
+    // lower DRs at low ISO fall in with it.
+    const entries = [...group.entries].sort((a, b) => b.dr - a.dr)
+    const split: Look<T>[] = []
+    for (const e of entries) {
+      let look = split.find((l) => compareShot(e.shot, l.recipe)?.kind === 'exact')
+      if (look === undefined) {
+        look = {
+          key: `${key}|dr${e.dr}`,
+          recipe: { ...group.recipe, dr: e.dr as Recipe['dr'] },
+          items: [],
+          ...(group.wbCustom !== undefined ? { wbCustom: group.wbCustom } : {}),
+        }
+        split.push(look)
+      }
+      look.items.push(e.item)
+    }
+    looks.push(...split)
+  }
+  return looks.sort((a, b) => b.items.length - a.items.length)
 }

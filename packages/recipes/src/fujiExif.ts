@@ -256,7 +256,8 @@ const LEVEL: Record<number, Level> = { 0: 'off', 32: 'weak', 64: 'strong' }
 function grainOf(roughness: number | undefined, size: number | undefined): Grain | undefined {
   if (roughness === undefined) return undefined
   if (roughness === 0) return 'off'
-  const strength = roughness >= 64 ? 'strong' : 'weak'
+  // ExifTool: 16 Weak/Small, 32 Weak, 48 Strong/Small, 64 Strong.
+  const strength = roughness >= 48 ? 'strong' : 'weak'
   return `${strength}-${size !== undefined && size >= 32 ? 'large' : 'small'}`
 }
 

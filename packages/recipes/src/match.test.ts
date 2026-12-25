@@ -104,6 +104,20 @@ const CINESTILL: Recipe = {
 }
 
 describe('readFujiShot', () => {
+  it('reads grain roughness 48 as strong and 16 as weak', () => {
+    const grain = (roughness: number): string | undefined =>
+      readFujiShot(
+        fujiJpeg([
+          [0x1401, 3, [0x600]],
+          [0x1047, 9, [roughness]],
+        ]),
+      )?.grain
+    expect(grain(48)).toBe('strong-small')
+    expect(grain(16)).toBe('weak-small')
+    expect(grain(32)).toBe('weak-small')
+    expect(grain(64)).toBe('strong-small')
+  })
+
   it('reads the look and the shot from a JPEG', () => {
     const shot = readFujiShot(
       fujiJpeg(CINESTILL_NOTES, [
@@ -240,6 +254,24 @@ describe('custom white balance', () => {
 
 describe('groupLooks', () => {
   const shot = readFujiShot(fujiJpeg(CINESTILL_NOTES)) as FujiShot
+
+  it('splits manual DRs that ISO does not explain, so every photo matches exactly', () => {
+    const shots = [
+      { ...shot, iso: 6400, dr: 400 as const },
+      { ...shot, iso: 6400, dr: 100 as const }, // chose DR100: a different look
+      { ...shot, iso: 200, dr: 200 as const }, // DR400 can't go below 640: same look
+      { ...shot, dr_setting: 'auto' as const, dr: undefined },
+    ]
+    const looks = groupLooks(shots, (s) => s)
+    expect(looks.map((l) => [l.recipe.dr, l.items.length])).toEqual([
+      [400, 2],
+      [100, 1],
+      [0, 1],
+    ])
+    expect(new Set(looks.map((l) => l.key)).size).toBe(3)
+    for (const look of looks)
+      for (const s of look.items) expect(compareShot(s, look.recipe)?.kind).toBe('exact')
+  })
 
   it('writes each look as a recipe that matches its photos', () => {
     const shots = [
