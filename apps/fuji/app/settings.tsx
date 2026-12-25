@@ -1,12 +1,12 @@
-import { LIBRARY_MAX, STARTER_RECIPES, parseLibrary } from '@fuji-sync/recipes'
+import { FUJI_X_WEEKLY, LIBRARY_MAX, STARTER_RECIPES, parseLibrary } from '@fuji-sync/recipes'
 import * as DocumentPicker from 'expo-document-picker'
 import { File, Paths } from 'expo-file-system'
 import * as Sharing from 'expo-sharing'
 import { useRouter } from 'expo-router'
 import React from 'react'
-import { Alert, ScrollView, Text } from 'react-native'
+import { Alert, Linking, ScrollView, Text } from 'react-native'
 
-import { APP_VERSION } from '@/lib/appInfo'
+import { APP_VERSION, PRIVACY_POLICY_URL } from '@/lib/appInfo'
 import { libraryRecipes, useLibrary } from '@/lib/library'
 import { useCamera } from '@/lib/camera'
 import { useLink } from '@/lib/link'
@@ -195,6 +195,29 @@ export default function Settings(): React.JSX.Element {
         />
       </Card>
 
+      {/* Where the app's content comes from, and the licence each one asks for. */}
+      <Card title="Credits" padded={false}>
+        <ListRow
+          title={FUJI_X_WEEKLY.name}
+          subtitle="Browsed recipes and their example photos belong to their authors. Each recipe keeps a link to its page."
+          leading={<IconTile name="filmFill" color="orange" />}
+          onPress={() => void Linking.openURL(FUJI_X_WEEKLY.home)}
+        />
+        <ListRow
+          title="Wikipedia"
+          subtitle="Assistant lookups quote article summaries, available under CC BY-SA 4.0. Each answer links its article."
+          leading={<IconTile name="books" color="gray" />}
+          onPress={() => void Linking.openURL('https://creativecommons.org/licenses/by-sa/4.0/')}
+        />
+        <ListRow
+          title="Privacy policy"
+          subtitle="The app collects no personal data"
+          leading={<IconTile name="seal" color="blue" />}
+          onPress={() => void Linking.openURL(PRIVACY_POLICY_URL)}
+          last
+        />
+      </Card>
+
       <Card title="About">
         <Text className="text-callout text-neutral-700 dark:text-neutral-200">
           Fuji Recipe Sync {APP_VERSION}
@@ -204,6 +227,10 @@ export default function Settings(): React.JSX.Element {
           over USB. Camera writes follow the protocol notes of the FujiKit project. Writing custom
           slots is not an official Fujifilm feature: the remote saves each slot before changing it,
           so Undo can put it back.
+        </Text>
+        <Text className="text-footnote leading-5 text-neutral-500 dark:text-neutral-400">
+          An independent project, not affiliated with or endorsed by FUJIFILM Corporation. Fujifilm
+          and the film simulation names are trademarks of FUJIFILM Corporation.
         </Text>
       </Card>
     </ScrollView>
