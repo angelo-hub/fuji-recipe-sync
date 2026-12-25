@@ -71,6 +71,8 @@ describe('the knowledge base', () => {
     expect(simulationsIn('acros + r')).toEqual(['Acros+R'])
     expect(stocksIn('warmer under tungsten lighting')).toEqual([])
     expect(stocksIn('my vision for this')).toEqual([])
+    expect(stocksIn('Vision3 500T at night').map((x) => x.name)).toEqual(['CineStill 800T'])
+    expect(stocksIn('Vision3 250D').map((x) => x.name)).toEqual(['CineStill 50D'])
     expect(simulationsIn('eterna bleach bypass')).toEqual(['Eterna Bleach'])
     expect(simulationsIn('acros+r')).toEqual(['Acros+R'])
   })

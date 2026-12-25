@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ADAPT_REQUEST, adaptRecipe, needsAdapting } from './adapt.ts'
 import { cameraByModel, sourceFamily } from './cameras.ts'
+import { cameraFromTitle } from './sources.ts'
 import { unknownFilmIn } from './knowledge.ts'
 import type { Recipe } from './recipe.ts'
 
@@ -57,6 +58,8 @@ describe('adapting a recipe to the camera', () => {
     expect(sourceFamily('X100F')).toBe('older')
     expect(sourceFamily('Fujifilm X-T30 II')).toBe('X-Trans IV')
     expect(sourceFamily(undefined)).toBeUndefined()
+    const title = 'Fujifilm X-T30 II (X-Trans IV)'
+    expect(sourceFamily(cameraFromTitle(title) ?? title)).toBe('X-Trans IV')
   })
 
   it('knows an adapt request', () => {
@@ -80,6 +83,7 @@ describe('films the knowledge base lacks', () => {
     expect(unknownFilmIn('like lomography film')).toBe('lomography film')
     expect(unknownFilmIn('compare Kodachrome and Aerochrome')).toBe('aerochrome')
     expect(unknownFilmIn('kodachrome 64 or natura 1600')).toBe('natura 1600')
+    expect(unknownFilmIn('Portra 400 or Natura 1600')).toBe('natura 1600')
   })
 
   it('leaves known films and plain words alone', () => {

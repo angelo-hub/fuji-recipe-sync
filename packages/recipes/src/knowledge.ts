@@ -441,7 +441,7 @@ export const STOCKS: readonly FilmStock[] = [
   },
   {
     name: 'CineStill 50D',
-    test: /\bcine\s*still\s*50\s*d?\b|\b50d\b|\b250d\b|\bvision\s*3\b/i,
+    test: /\bcine\s*still\s*50\s*d?\b|\b50d\b|\b250d\b|\bvision\s*3\b(?!\s*500\s*t)/i,
     kind: 'cinema',
     era: 'Vision3 since 2007, CineStill 50D since 2013',
     look: 'daylight motion picture film: clean, slightly cool, wide latitude, soft highlights',
