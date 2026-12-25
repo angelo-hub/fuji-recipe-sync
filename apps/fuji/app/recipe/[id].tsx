@@ -1,15 +1,24 @@
-import { describe, describeShooting, fitOf, recipeIssues, shareMessage } from '@fuji-sync/recipes'
+import {
+  describe,
+  describeShooting,
+  fitOf,
+  needsAdapting,
+  recipeIssues,
+  shareMessage,
+} from '@fuji-sync/recipes'
 import { Image } from 'expo-image'
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
 import React from 'react'
 import { Linking, Pressable, ScrollView, Share, Text, View } from 'react-native'
 
+import { adaptPrompt } from '@/lib/assistant'
 import { useCamera } from '@/lib/camera'
 import { haptic } from '@/lib/haptics'
-import { useLibrary } from '@/lib/library'
+import { sourceOf, useLibrary } from '@/lib/library'
 import { photoUri, usePhotos } from '@/lib/photos'
 import { useThemeColors } from '@/lib/theme'
 import { showToast } from '@/lib/toast'
+import { Button } from '@/ui/Button'
 import { Card } from '@/ui/Card'
 import { EmptyState } from '@/ui/EmptyState'
 import { FilmCarousel } from '@/ui/FilmCarousel'
@@ -66,6 +75,7 @@ export default function RecipePage(): React.JSX.Element {
   const issues = recipeIssues(recipe, camera)
   const shooting = describeShooting(recipe)
   const fit = origin !== undefined ? fitOf(origin.title, camera) : undefined
+  const adaptable = needsAdapting(recipe, camera, sourceOf(item, camera))
 
   const share = (): void => void Share.share({ message: shareMessage(recipe, origin) })
   const edit = (): void => router.push({ pathname: '/recipe/edit/[id]', params: { id: item.id } })
@@ -127,8 +137,14 @@ export default function RecipePage(): React.JSX.Element {
           badge={fitBadge(recipe, camera, fit)}
         />
 
-        {issues.length > 0 ? (
+        {issues.length > 0 || adaptable ? (
           <Card>
+            {issues.length === 0 ? (
+              <Text className="text-callout text-neutral-800 dark:text-neutral-200">
+                Written for {fit === 'newer' ? 'a newer' : 'another'} camera generation. The
+                assistant can tune it for your {camera.name}.
+              </Text>
+            ) : null}
             {issues.map((i) => (
               <View key={i.text} className="flex-row items-start gap-3">
                 <IconTile name="warning" color={i.level === 'error' ? 'red' : 'orange'} size={26} />
@@ -137,6 +153,13 @@ export default function RecipePage(): React.JSX.Element {
                 </Text>
               </View>
             ))}
+            {adaptable ? (
+              <Button
+                title={`Adapt for my ${camera.name}`}
+                variant="secondary"
+                onPress={() => assist(adaptPrompt(camera))}
+              />
+            ) : null}
           </Card>
         ) : null}
 

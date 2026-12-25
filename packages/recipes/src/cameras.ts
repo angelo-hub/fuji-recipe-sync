@@ -76,6 +76,21 @@ export function cameraByModel(model: string | undefined): CameraProfile | undefi
 export type Fit = 'fits' | 'older' | 'newer' | 'unknown'
 
 /**
+ * The generation a recipe's camera label names ("X-T5 (X-Trans V)", "X100F"):
+ * a family, 'older' for bodies before X-Trans IV, undefined when it says nothing.
+ */
+export function sourceFamily(label: string | null | undefined): Family | 'older' | undefined {
+  if (label === undefined || label === null || label === '') return undefined
+  const name = label.replace(/\s*\(.*\)\s*$/, '')
+  const model = cameraByModel(name)
+  if (model !== undefined) return model.family
+  if (/x-?trans\s*v\b/i.test(label)) return 'X-Trans V'
+  if (/x-?trans\s*iv\b/i.test(label)) return 'X-Trans IV'
+  if (/x-?trans\s*(iii|ii|i)\b/i.test(label) || OLDER_MODELS.has(key(name))) return 'older'
+  return undefined
+}
+
+/**
  * How a recipe written for `camera` (a site's camera label, e.g. "X-T5 (X-Trans V)")
  * suits `mine`. Older-generation recipes usually work on newer bodies; newer ones
  * may use films or settings the camera lacks.

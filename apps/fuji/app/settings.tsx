@@ -4,10 +4,9 @@ import { File, Paths } from 'expo-file-system'
 import * as Sharing from 'expo-sharing'
 import { useRouter } from 'expo-router'
 import React from 'react'
-import { Alert, ScrollView, Switch, Text } from 'react-native'
+import { Alert, ScrollView, Text } from 'react-native'
 
 import { APP_VERSION } from '@/lib/appInfo'
-import { useAssistant } from '@/lib/assistant'
 import { libraryRecipes, useLibrary } from '@/lib/library'
 import { useCamera } from '@/lib/camera'
 import { useLink } from '@/lib/link'
@@ -82,8 +81,6 @@ export default function Settings(): React.JSX.Element {
   const forget = useLink((s) => s.forget)
   const push = useLink((s) => s.push)
   const pull = useLink((s) => s.pull)
-  const lookup = useAssistant((s) => s.lookup)
-  const setLookup = useAssistant((s) => s.setLookup)
 
   return (
     <ScrollView
@@ -155,27 +152,6 @@ export default function Settings(): React.JSX.Element {
       </Card>
 
       <FirmwareCard />
-
-      <Card
-        title="Assistant"
-        subtitle="Runs on this phone. With lookups on, it may search Wikipedia for a film or style it doesn't know; only that search term is sent."
-        padded={false}
-      >
-        <ListRow
-          title="Look things up on Wikipedia"
-          subtitle="For films and styles it doesn't know"
-          leading={<IconTile name="sparkles" color="purple" />}
-          trailing={
-            <Switch
-              value={lookup}
-              onValueChange={setLookup}
-              accessibilityLabel="Look things up on Wikipedia"
-            />
-          }
-          chevron={false}
-          last
-        />
-      </Card>
 
       <Card title="Labs" padded={false}>
         <ListRow

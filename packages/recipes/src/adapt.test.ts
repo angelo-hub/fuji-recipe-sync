@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest'
+
+import { ADAPT_REQUEST, adaptRecipe, needsAdapting } from './adapt.ts'
+import { cameraByModel, sourceFamily } from './cameras.ts'
+import { unknownFilmIn } from './knowledge.ts'
+import type { Recipe } from './recipe.ts'
+
+const xt4 = cameraByModel('X-T4')!
+const xpro3 = cameraByModel('X-Pro3')!
+const xm5 = cameraByModel('X-M5')!
+
+describe('adapting a recipe to the camera', () => {
+  it('swaps a missing film for the nearest, keeping its character', () => {
+    const r: Recipe = { name: 'Reala', film: 'Reala Ace', highlight: -1, shadow: 0 }
+    const p = adaptRecipe(r, xt4, 'X-Trans V')
+    expect(p.recipe.film).toBe('Provia')
+    expect(p.recipe.highlight).toBe(-0.5)
+    expect(p.recipe.shadow).toBe(0.5)
+    expect(p.reply).toMatch(/^Reala Ace isn't on the X-T4, so I used Provia/)
+  })
+
+  it('uses the next stand-in when the first is missing too', () => {
+    const r: Recipe = { name: 'Bleach', film: 'Eterna Bleach', clarity: -3, sharpness: 0 }
+    const p = adaptRecipe(r, xpro3)
+    expect(p.recipe.film).toBe('Eterna')
+    expect(p.recipe.color).toBe(-2)
+    expect(p.recipe.clarity).toBe(0)
+    expect(p.recipe.sharpness).toBe(-1)
+    expect(p.reply).toContain('no Clarity, so I lowered sharpness')
+  })
+
+  it('moves FX Blue a step between X-Trans IV and V', () => {
+    const r: Recipe = { name: 'Chrome', film: 'Classic Chrome', fx_blue: 'weak' }
+    expect(adaptRecipe(r, xt4, 'X-Trans V').recipe.fx_blue).toBe('strong')
+    expect(adaptRecipe(r, xm5, 'X-Trans IV').recipe.fx_blue).toBe('off')
+    expect(adaptRecipe({ ...r, film: 'Provia' }, xt4, 'X-Trans V').changes).toEqual([])
+  })
+
+  it('says when there is nothing to do', () => {
+    const r: Recipe = { name: 'Fine', film: 'Classic Chrome' }
+    expect(needsAdapting(r, xm5)).toBe(false)
+    expect(needsAdapting({ ...r, film: 'Reala Ace' }, xt4)).toBe(true)
+    expect(needsAdapting(r, xt4, 'X-Trans V')).toBe(true)
+    const p = adaptRecipe(r, xm5)
+    expect(p.changes).toEqual([])
+    expect(p.reply).toBe('This recipe already works on your X-M5; nothing to change.')
+  })
+
+  it('reads where a recipe came from', () => {
+    expect(sourceFamily('X-T5 (X-Trans V)')).toBe('X-Trans V')
+    expect(sourceFamily('X100F')).toBe('older')
+    expect(sourceFamily('Fujifilm X-T30 II')).toBe('X-Trans IV')
+    expect(sourceFamily(undefined)).toBeUndefined()
+  })
+
+  it('knows an adapt request', () => {
+    for (const t of ['Adapt this for my X-T4', 'make it work on my camera', 'convert it'])
+      expect(ADAPT_REQUEST.test(t)).toBe(true)
+    expect(ADAPT_REQUEST.test('a bit warmer')).toBe(false)
+  })
+})
+
+describe('films the knowledge base lacks', () => {
+  it('finds a film worth looking up', () => {
+    expect(unknownFilmIn('make it look like Natura 1600')).toBe('natura 1600')
+    expect(unknownFilmIn('an aerochrome vibe')).toBe('aerochrome')
+    expect(unknownFilmIn('like lomography film')).toBe('lomography film')
+  })
+
+  it('leaves known films and plain words alone', () => {
+    expect(unknownFilmIn('like portra 400')).toBeUndefined()
+    expect(unknownFilmIn('kodachrome please')).toBeUndefined()
+    expect(unknownFilmIn('shoot at 400')).toBeUndefined()
+    expect(unknownFilmIn('the old film look')).toBeUndefined()
+    expect(unknownFilmIn('warmer and monochrome')).toBeUndefined()
+    expect(unknownFilmIn('a bit warmer')).toBeUndefined()
+  })
+})

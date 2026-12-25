@@ -1,4 +1,4 @@
-import { summary, type Film } from '@fuji-sync/recipes'
+import { needsAdapting, summary, type Film } from '@fuji-sync/recipes'
 import { Stack, useLocalSearchParams } from 'expo-router'
 import React, { useEffect, useRef, useState } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native'
@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   NO_MESSAGES,
   STARTERS,
+  adaptPrompt,
   assistantMode,
   isStale,
   useAssistant,
@@ -14,7 +15,7 @@ import {
 } from '@/lib/assistant'
 import { useCamera } from '@/lib/camera'
 import { haptic } from '@/lib/haptics'
-import { useLibrary } from '@/lib/library'
+import { sourceOf, useLibrary } from '@/lib/library'
 import { useThemeColors } from '@/lib/theme'
 import { showToast } from '@/lib/toast'
 import {
@@ -73,6 +74,7 @@ export default function AssistantScreen(): React.JSX.Element {
   const camera = useCamera((s) => s.camera)
   const status = useAssistant((s) => s.status)
   const busy = useAssistant((s) => s.busy)
+  const activity = useAssistant((s) => s.activity)
   const messages = useAssistant((s) => s.chats[id] ?? NO_MESSAGES)
   const [input, setInput] = useState('')
   const scroll = useRef<ScrollView>(null)
@@ -106,7 +108,11 @@ export default function AssistantScreen(): React.JSX.Element {
 
   const apply = (m: ChatMessage): void => {
     if (m.proposal === undefined || isStale(m, item.recipe)) return
-    useLibrary.getState().update(item.id, m.proposal.recipe, { author: 'assistant', note: m.text })
+    useLibrary.getState().update(item.id, m.proposal.recipe, {
+      author: 'assistant',
+      note: m.text,
+      ...(m.proposal.adaptedFor !== undefined ? { adaptedFor: m.proposal.adaptedFor } : {}),
+    })
     settle(m, 'applied')
     haptic('success')
   }
@@ -116,6 +122,7 @@ export default function AssistantScreen(): React.JSX.Element {
     const newId = useLibrary.getState().fork(item.id, m.proposal.recipe, {
       author: 'assistant',
       note: m.text,
+      ...(m.proposal.adaptedFor !== undefined ? { adaptedFor: m.proposal.adaptedFor } : {}),
     })
     if (newId === null) {
       showToast('The library is full (32 recipes)', 'error')
@@ -179,7 +186,14 @@ export default function AssistantScreen(): React.JSX.Element {
           <AssistantBubble
             below={
               messages.length === 0 && prompt === undefined ? (
-                <Suggestions items={STARTERS} onPick={send} />
+                <Suggestions
+                  items={
+                    needsAdapting(item.recipe, camera, sourceOf(item, camera))
+                      ? [adaptPrompt(camera), ...STARTERS]
+                      : STARTERS
+                  }
+                  onPick={send}
+                />
               ) : undefined
             }
           >
@@ -213,7 +227,7 @@ export default function AssistantScreen(): React.JSX.Element {
             ),
           )}
 
-          {busy ? <TypingBubble /> : null}
+          {busy ? <TypingBubble {...(activity !== undefined ? { activity } : {})} /> : null}
           {showFollowUps ? (
             <View className="pl-9">
               <Suggestions items={FOLLOW_UPS} onPick={send} />

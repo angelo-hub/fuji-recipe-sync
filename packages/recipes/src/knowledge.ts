@@ -554,6 +554,56 @@ export function simulationsIn(text: string): Film[] {
   return out
 }
 
+const ISO = '(?:25|50|64|80|100|125|160|200|250|320|400|500|640|800|1600|3200)'
+/** "Natura 1600", "Lomo 800", "Fomapan 400": a name and a film speed. */
+const NAMED_SPEED = new RegExp(
+  `\\b((?:[a-z][\\w-]*\\s+){0,2}[a-z][\\w-]*)\\s+(${ISO}[a-z]{0,2})\\b`,
+  'i',
+)
+/** "Aerochrome", "Technicolor": film names that end like one. */
+const FILM_SUFFIX = /\b([a-z]+(?:chrome|color|colour))\b/i
+/** "Lomography film", "Svema stock". */
+const FILM_WORD = /\b((?:[a-z][\w-]*\s+)?[a-z][\w-]*)\s+(?:film|stock|emulsion)\b/i
+/** Words that are not a film's name, dropped from the front of a match. */
+const NOT_A_NAME = new Set(
+  (
+    'a an the my this that some any it its like look looks feel style vibe make give more less ' +
+    'with for of to and but or at on in shot shoot shooting push pushed pull pulled iso speed ' +
+    'old classic vintage expired real analog analogue color colour black white mono slide ' +
+    'negative positive cinema motion movie instant b&w bw kodak fuji fujifilm ilford agfa film ' +
+    'stock under over about around than'
+  ).split(' '),
+)
+
+const trimName = (phrase: string): string => {
+  const words = phrase.toLowerCase().split(/\s+/)
+  while (words.length > 0 && NOT_A_NAME.has(words[0]!)) words.shift()
+  return words.join(' ')
+}
+
+/**
+ * A film a request names that the knowledge base doesn't cover, worth a
+ * lookup ("natura 1600", "aerochrome"); undefined when there is none.
+ */
+export function unknownFilmIn(text: string): string | undefined {
+  const known = (topic: string): boolean =>
+    stocksIn(topic).length > 0 || simulationsIn(topic).length > 0
+  const speed = NAMED_SPEED.exec(text)
+  if (speed !== null) {
+    const name = trimName(speed[1]!)
+    const topic = `${name} ${speed[2]!.toLowerCase()}`
+    if (name !== '' && !known(topic)) return topic
+  }
+  const suffix = FILM_SUFFIX.exec(text)
+  if (suffix !== null && !known(suffix[1]!)) return suffix[1]!.toLowerCase()
+  const word = FILM_WORD.exec(text)
+  if (word !== null) {
+    const name = trimName(word[1]!)
+    if (name !== '' && !known(name)) return `${name} film`
+  }
+  return undefined
+}
+
 /** Notes sent with one request. Each line costs ~40 tokens of a small context. */
 export const KNOWLEDGE_LINES = 5
 

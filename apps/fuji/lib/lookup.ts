@@ -18,7 +18,8 @@ interface Page {
 }
 
 export async function wikipediaLookup(topic: string): Promise<LookupResult | undefined> {
-  const params = new URLSearchParams({
+  // Encoded by hand: React Native's URLSearchParams has been incomplete on some versions.
+  const params = Object.entries({
     action: 'query',
     format: 'json',
     formatversion: '2',
@@ -32,10 +33,12 @@ export async function wikipediaLookup(topic: string): Promise<LookupResult | und
     inprop: 'url',
     redirects: '1',
   })
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+    .join('&')
   const abort = new AbortController()
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS)
   try {
-    const res = await fetch(`${ENDPOINT}?${params.toString()}`, {
+    const res = await fetch(`${ENDPOINT}?${params}`, {
       signal: abort.signal,
       headers: { 'Api-User-Agent': 'FujiRecipeSync/1.0 (recipe assistant)' },
     })

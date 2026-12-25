@@ -3,6 +3,7 @@ import {
   extractJson,
   generateWithRetry,
   knowledgeGuide,
+  lookupOptions,
   notesBlock,
   readSet,
   settingsGuide,
@@ -200,8 +201,9 @@ export interface StudioRequest {
   /** Names already in the library, so a new recipe gets its own. */
   taken: readonly string[]
   attempts?: number
-  /** Lets the model look a topic up once; leave out to keep everything on the phone. */
+  /** The web tool: the model may ask for one lookup, and an unknown film is looked up first. */
   lookup?: Lookup
+  onLookup?: (topic: string) => void
 }
 
 /**
@@ -286,7 +288,7 @@ export async function runStudio(model: LanguageModel, req: StudioRequest): Promi
       prompt: studioPrompt(req.request, refs, req.draft, req.history ?? [], notes),
       attempts: req.attempts,
       maxTokens: 400,
-      ...(req.lookup !== undefined ? { lookup: req.lookup } : {}),
+      ...lookupOptions(req),
       onSource: (s) => sources.push(s),
     },
     (text) => readStudioReply(text, refs, req.draft, req.camera, req.taken),

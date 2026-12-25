@@ -1,7 +1,11 @@
 import {
   LIBRARY_MAX,
   STARTER_RECIPES,
+  cameraFromTitle,
   commitVersion,
+  sourceFamily,
+  type CameraProfile,
+  type Family,
   forkName,
   normalize,
   uniqueName,
@@ -36,12 +40,25 @@ export interface LibraryItem {
   /** Saved versions, oldest first; missing until the recipe is first edited. */
   versions?: RecipeVersion[]
   forkedFrom?: ForkOrigin
+  /** Camera id the assistant adapted it for, so it isn't adapted twice. */
+  adaptedFor?: string
 }
 
 /** How a save came about, for the recipe's history. */
 export interface SaveMeta {
   author?: VersionAuthor
   note?: string
+  /** The save is an adaptation for this camera id. */
+  adaptedFor?: string
+}
+
+/**
+ * The generation a recipe was written for, from its source page; undefined
+ * once it has been adapted for `camera`, or when the page doesn't say.
+ */
+export function sourceOf(item: LibraryItem, camera: CameraProfile): Family | 'older' | undefined {
+  if (item.origin === undefined || item.adaptedFor === camera.id) return undefined
+  return sourceFamily(cameraFromTitle(item.origin.title) ?? item.origin.title)
 }
 
 const KEY = 'library:v1'
@@ -110,6 +127,7 @@ export const useLibrary = create<LibraryState>((set, get) => {
           i.id === id
             ? {
                 ...i,
+                ...(meta?.adaptedFor !== undefined ? { adaptedFor: meta.adaptedFor } : {}),
                 recipe: normalize(recipe),
                 versions: commitVersion(
                   i.versions ?? [],
@@ -153,6 +171,11 @@ export const useLibrary = create<LibraryState>((set, get) => {
         id: newIdValue,
         recipe: forked,
         ...(source.origin ? { origin: source.origin } : {}),
+        ...(meta?.adaptedFor !== undefined
+          ? { adaptedFor: meta.adaptedFor }
+          : source.adaptedFor !== undefined
+            ? { adaptedFor: source.adaptedFor }
+            : {}),
         forkedFrom: {
           id: source.id,
           name: source.recipe.name,

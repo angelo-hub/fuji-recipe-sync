@@ -87,10 +87,22 @@ CineStill, …), each with a starting recipe. A request carries only the notes i
 names, at most five short lines; a named stock is also offered to the Studio as
 a reference, and the basic rules start from it.
 
-**Wikipedia lookups** (Settings → Assistant, off by default): the model may
-answer `{"lookup": "<topic>"}` once per request for a film or style it doesn't
-know; the app sends only that search term to Wikipedia, adds a short summary to
-the prompt, and links the page under the reply (`apps/fuji/lib/lookup.ts`).
+**Tools.** The assistant has two, both shared TypeScript so iOS and Android
+behave the same:
+
+- **Adapt** (`adapt.ts`) makes a recipe written for another camera fit yours:
+  a missing film simulation becomes its nearest stand-in with tone and colour
+  moved toward the original (Reala Ace → Provia with more contrast, Nostalgic
+  Neg → warmer Classic Neg, Eterna Bleach → Eterna with less colour), Clarity
+  on a body without it becomes a sharpness step, and Color Chrome FX Blue moves
+  a step between X-Trans IV and V. It is deterministic, so it works without a
+  model; the recipe page offers **Adapt for my …** when needed, and asking
+  "adapt this", "convert it" or "make it work on my camera" in the chat runs it.
+- **Lookup** (`apps/fuji/lib/lookup.ts`) reads a short Wikipedia summary. It
+  runs when the request names a film the knowledge base lacks ("Natura 1600",
+  "Aerochrome"), or when the model answers `{"lookup": "<topic>"}`; at most
+  once per request. Only the search term leaves the phone; the chat shows the
+  lookup while it runs and links the page under the reply.
 
 ## Prerequisites
 

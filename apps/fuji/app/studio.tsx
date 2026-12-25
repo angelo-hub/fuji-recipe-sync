@@ -46,6 +46,7 @@ export default function StudioScreen(): React.JSX.Element {
   const camera = useCamera((s) => s.camera)
   const status = useAssistant((s) => s.status)
   const busy = useAssistant((s) => s.busy)
+  const activity = useAssistant((s) => s.activity)
   const messages = useAssistant((s) => s.chats[STUDIO] ?? NO_MESSAGES)
   const libraryCount = useLibrary((s) => s.items.length)
   const [input, setInput] = useState('')
@@ -205,7 +206,7 @@ export default function StudioScreen(): React.JSX.Element {
             ),
           )}
 
-          {busy ? <TypingBubble /> : null}
+          {busy ? <TypingBubble {...(activity !== undefined ? { activity } : {})} /> : null}
           {showFollowUps ? (
             <View className="pl-9">
               <Suggestions

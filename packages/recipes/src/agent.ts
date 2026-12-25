@@ -17,7 +17,7 @@ import {
   type Recipe,
   type ToneKey,
 } from './recipe.ts'
-import { knowledgeFor } from './knowledge.ts'
+import { knowledgeFor, unknownFilmIn } from './knowledge.ts'
 import { parseRecipe } from './validate.ts'
 import { diffRecipes, type RecipeChange } from './versions.ts'
 
@@ -54,6 +54,8 @@ export interface AgentProposal {
   notes: string[]
   /** Pages the assistant looked up on the way. */
   sources?: Source[]
+  /** Set by the adapt tool: the camera id the recipe now fits. */
+  adaptedFor?: string
 }
 
 /** A page a lookup read: its title and where to open it. */
@@ -418,8 +420,25 @@ export interface AgentRequest {
   camera: CameraProfile
   /** Model calls before giving up; the second and later ones say what was wrong. */
   attempts?: number
-  /** Lets the model look a topic up once; leave out to keep everything on the phone. */
+  /** The web tool: the model may ask for one lookup, and an unknown film is looked up first. */
   lookup?: Lookup
+  /** Called as a lookup starts, to show it in the chat. */
+  onLookup?: (topic: string) => void
+}
+
+/** Lookup options for a request: the tool, the hook, and a film to fetch first. */
+export function lookupOptions(req: {
+  request: string
+  lookup?: Lookup
+  onLookup?: (topic: string) => void
+}): { lookup?: Lookup; prefetch?: string; onLookup?: (topic: string) => void } {
+  if (req.lookup === undefined) return {}
+  const prefetch = unknownFilmIn(req.request)
+  return {
+    lookup: req.lookup,
+    ...(prefetch !== undefined ? { prefetch } : {}),
+    ...(req.onLookup !== undefined ? { onLookup: req.onLookup } : {}),
+  }
 }
 
 /** The topic of a lookup request ({"lookup": "Kodak Aerochrome"}), if the answer is one. */
@@ -447,6 +466,10 @@ export async function generateWithRetry<T>(
     attempts?: number
     maxTokens?: number
     lookup?: Lookup
+    /** A topic to look up before asking (a film the notes don't cover). */
+    prefetch?: string
+    /** Called as each lookup starts, to show it. */
+    onLookup?: (topic: string) => void
     /** Called with each page a lookup read. */
     onSource?: (source: Source) => void
   },
@@ -454,9 +477,19 @@ export async function generateWithRetry<T>(
 ): Promise<T> {
   const attempts = Math.max(1, opts.attempts ?? 2)
   let base = opts.prompt
-  let prompt = base
   let lastError = 'no answer'
   let lookups = 0
+  const look = async (topic: string): Promise<string> => {
+    lookups++
+    opts.onLookup?.(topic)
+    const found = await opts.lookup!(topic).catch(() => undefined)
+    if (found !== undefined) opts.onSource?.({ title: found.title, url: found.url })
+    return `Lookup "${topic}": ${found !== undefined ? `${found.title}. ${found.text}` : 'nothing found.'}`
+  }
+  // A film the notes don't cover is looked up before the model is asked.
+  if (opts.lookup !== undefined && opts.prefetch !== undefined)
+    base = `${base}\n\n${await look(opts.prefetch)}`
+  let prompt = base
   for (let i = 0; i < attempts; i++) {
     // A little randomness on a retry so the model doesn't repeat itself exactly.
     const text = await model.generate({
@@ -469,13 +502,8 @@ export async function generateWithRetry<T>(
     if (topic !== undefined) {
       // A lookup is a step, not a failed answer: it doesn't use up an attempt.
       if (lookups < LOOKUPS_MAX) {
-        lookups++
         i--
-        const found = await opts.lookup!(topic).catch(() => undefined)
-        if (found !== undefined) opts.onSource?.({ title: found.title, url: found.url })
-        base = `${base}\n\nLookup "${topic}": ${
-          found !== undefined ? `${found.title}. ${found.text}` : 'nothing found.'
-        }\nNow answer the user with the JSON object; no more lookups.`
+        base = `${base}\n\n${await look(topic)}\nNow answer the user with the JSON object; no more lookups.`
         prompt = base
         continue
       }
@@ -506,7 +534,7 @@ export async function runAgent(model: LanguageModel, req: AgentRequest): Promise
       instructions: agentInstructions(req.camera, { lookup: req.lookup !== undefined }),
       prompt: agentPrompt(req.recipe, req.request, req.history ?? [], lines),
       attempts: req.attempts,
-      ...(req.lookup !== undefined ? { lookup: req.lookup } : {}),
+      ...lookupOptions(req),
       onSource: (s) => sources.push(s),
     },
     (text) => readAgentReply(text, req.recipe, req.camera),

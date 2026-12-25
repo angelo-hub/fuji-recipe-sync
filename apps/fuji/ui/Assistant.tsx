@@ -136,10 +136,18 @@ function Sources({ sources }: { sources: readonly Source[] }): React.JSX.Element
 }
 
 /** Three dots that pulse in turn while the model is answering. */
-export function TypingBubble(): React.JSX.Element {
+export function TypingBubble({ activity }: { activity?: string }): React.JSX.Element {
   return (
     <AssistantBubble>
-      <View className="h-[22px] flex-row items-center gap-1.5 px-0.5">
+      <View className="min-h-[22px] flex-row items-center gap-1.5 px-0.5">
+        {activity !== undefined ? (
+          <>
+            <Icon name="link" size={12} />
+            <Text className="mr-1 text-footnote text-neutral-600 dark:text-neutral-300">
+              {activity}
+            </Text>
+          </>
+        ) : null}
         {[0, 1, 2].map((i) => (
           <Dot key={i} index={i} />
         ))}

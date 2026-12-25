@@ -116,7 +116,7 @@ describe('the assistant with knowledge', () => {
     }
     const p = await runAgent(model, {
       recipe: base,
-      request: 'aerochrome look',
+      request: 'that false colour infrared look',
       camera: xm5,
       lookup,
       attempts: 1,
@@ -128,6 +128,26 @@ describe('the assistant with knowledge', () => {
     expect(p.sources).toEqual([
       { title: 'Aerochrome', url: 'https://en.wikipedia.org/wiki/Aerochrome' },
     ])
+  })
+
+  it('looks up a film the notes lack before asking, and shows it', async () => {
+    const model = fakeModel(['{"reply":"Soft and warm.","set":{"color":-1}}'])
+    const shown: string[] = []
+    const lookup = async (topic: string): Promise<LookupResult> => ({
+      title: 'Fujicolor Natura 1600',
+      url: 'https://en.wikipedia.org/wiki/Natura',
+      text: `About ${topic}.`,
+    })
+    const p = await runAgent(model, {
+      recipe: base,
+      request: 'like Natura 1600 at night',
+      camera: xm5,
+      lookup,
+      onLookup: (t) => shown.push(t),
+    })
+    expect(shown).toEqual(['natura 1600'])
+    expect(model.prompts[0]).toContain('Lookup "natura 1600": Fujicolor Natura 1600. About')
+    expect(p.sources?.[0]?.title).toBe('Fujicolor Natura 1600')
   })
 
   it('refuses a second lookup and survives a failing one', async () => {

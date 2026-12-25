@@ -1,5 +1,7 @@
 import {
+  ADAPT_REQUEST,
   STARTER_RECIPES,
+  adaptRecipe,
   normalize,
   runAgent,
   runStudio,
@@ -17,14 +19,16 @@ import {
 import { getFujiAi, type AiStatus, type FujiAi } from 'react-native-fuji-ai'
 import { create } from 'zustand'
 
-import { useLibrary } from './library'
+import { sourceOf, useLibrary } from './library'
 import { wikipediaLookup } from './lookup'
-import { storage } from './storage'
 
 // The recipe assistant: the phone's own language model when it has one (Apple
 // Intelligence, Gemini Nano), basic rule-based suggestions when it doesn't.
-// Nothing is sent anywhere unless Wikipedia lookups are turned on in Settings,
-// and then only the topic the model asks about. Conversations are per recipe and last for the
+// The model has two tools. Adapt (adapt.ts) makes a recipe written for another
+// camera fit yours; it runs on the phone whenever you ask for it. Lookup reads
+// a short Wikipedia summary of a film the knowledge base lacks, when the model
+// asks or the request names one; only that search term leaves the phone, and
+// the chat shows it. Conversations are per recipe and last for the
 // session; what you accept is saved in the recipe's history. The studio chat
 // (key STUDIO) writes new recipes with your library and the starters as references.
 
@@ -47,8 +51,6 @@ export interface ChatMessage {
   sources?: Source[]
 }
 
-const LOOKUP_KEY = 'assistant.lookup'
-
 interface AssistantState {
   status: AiStatus | 'checking'
   /** "Apple Intelligence" or "Gemini Nano"; empty until checked. */
@@ -58,9 +60,8 @@ interface AssistantState {
   /** Turns per recipe id. */
   chats: Record<string, ChatMessage[]>
   busy: boolean
-  /** May the model look topics up on Wikipedia? Off by default. */
-  lookup: boolean
-  setLookup: (on: boolean) => void
+  /** What the assistant is doing while busy, e.g. a lookup; undefined while it thinks. */
+  activity?: string
   refresh: () => Promise<void>
   download: () => Promise<void>
   ask: (recipeId: string, recipe: Recipe, request: string, camera: CameraProfile) => Promise<void>
@@ -146,7 +147,14 @@ export function isStale(message: ChatMessage, current: Recipe): boolean {
   )
 }
 
+/** The generation a library recipe was written for, unless already adapted for the camera. */
+function fromOf(recipeId: string, camera: CameraProfile): ReturnType<typeof sourceOf> {
+  const item = useLibrary.getState().items.find((i) => i.id === recipeId)
+  return item === undefined ? undefined : sourceOf(item, camera)
+}
+
 export const useAssistant = create<AssistantState>((set, get) => {
+  const onLookup = (topic: string): void => set({ activity: `Looking up “${topic}” on Wikipedia` })
   const append = (recipeId: string, message: ChatMessage): void =>
     set((s) => ({ chats: { ...s.chats, [recipeId]: [...(s.chats[recipeId] ?? []), message] } }))
   /** Appends the answer only if its chat wasn't cleared while it was being written. */
@@ -159,12 +167,6 @@ export const useAssistant = create<AssistantState>((set, get) => {
     backend: '',
     chats: {},
     busy: false,
-    lookup: storage.getBoolean(LOOKUP_KEY) ?? false,
-
-    setLookup: (on) => {
-      storage.set(LOOKUP_KEY, on)
-      set({ lookup: on })
-    },
 
     refresh: async () => {
       const ai = native()
@@ -200,14 +202,16 @@ export const useAssistant = create<AssistantState>((set, get) => {
       running = recipeId
       set({ busy: true })
       try {
-        const proposal =
-          get().status === 'available'
+        const proposal = ADAPT_REQUEST.test(text)
+          ? adaptRecipe(recipe, camera, fromOf(recipeId, camera))
+          : get().status === 'available'
             ? await runAgent(model, {
                 recipe,
                 request: text,
                 history,
                 camera,
-                ...(get().lookup ? { lookup: wikipediaLookup } : {}),
+                lookup: wikipediaLookup,
+                onLookup,
               })
             : suggestByRules(recipe, text, camera)
         answer(recipeId, epoch, {
@@ -226,7 +230,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
         })
       } finally {
         running = undefined
-        set({ busy: false })
+        set({ busy: false, activity: undefined })
       }
     },
 
@@ -248,7 +252,8 @@ export const useAssistant = create<AssistantState>((set, get) => {
           history,
           camera,
           taken: useLibrary.getState().items.map((i) => i.recipe.name),
-          ...(get().lookup ? { lookup: wikipediaLookup } : {}),
+          lookup: wikipediaLookup,
+          onLookup,
         }
         const result =
           get().status === 'available' ? await runStudio(model, req) : studioByRules(req)
@@ -268,7 +273,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
         })
       } finally {
         running = undefined
-        set({ busy: false })
+        set({ busy: false, activity: undefined })
       }
     },
 
@@ -324,6 +329,9 @@ export const STUDIO_STARTERS = [
   'Soft pastel portraits',
   'Like my favourite, but cooler',
 ] as const
+
+/** The request that runs the adapt tool, as a chip and from the recipe screen. */
+export const adaptPrompt = (camera: CameraProfile): string => `Adapt this for my ${camera.name}`
 
 /** Requests to start from, on the recipe screen and in an empty chat. */
 export const STARTERS = [
