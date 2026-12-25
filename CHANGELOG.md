@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0](https://github.com/angelo-hub/fuji-recipe-sync/compare/v0.2.0...v0.3.0) (2026-12-25)
+
+
+### Features
+
+* credit recipe authors, Wikipedia and Fujifilm's trademarks ([0a8867e](https://github.com/angelo-hub/fuji-recipe-sync/commit/0a8867e0fa3c4fba219c5621f9522adc953c6218))
+* credit recipe authors, Wikipedia and Fujifilm's trademarks ([7aa7419](https://github.com/angelo-hub/fuji-recipe-sync/commit/7aa74198073466781508c45abc7141c548e18448))
+
+
+### Bug Fixes
+
+* **studio:** keep refining the draft on follow-ups like "add film grain" ([d5604b1](https://github.com/angelo-hub/fuji-recipe-sync/commit/d5604b1b1466b17ac603aae771875cd60eb9c527))
+* **studio:** keep refining the draft on follow-ups like "add film grain" ([cb2749b](https://github.com/angelo-hub/fuji-recipe-sync/commit/cb2749bae3afc54f63ed0f9de69ecd816fe42cc7))
+* **studio:** read the draft named by its own name, and step grain up ([ec0f9cf](https://github.com/angelo-hub/fuji-recipe-sync/commit/ec0f9cf478f34f4633ae53f0009534e1224052fd))
+* **studio:** tighter intent checks from review ([0d28747](https://github.com/angelo-hub/fuji-recipe-sync/commit/0d28747827ab088196c3eb87480a37f751a354d8))
+
 ## [0.2.0](https://github.com/angelo-hub/fuji-recipe-sync/compare/v0.1.0...v0.2.0) (2026-12-25)
 
 
