@@ -1,9 +1,21 @@
-# release-please keeps a release PR open from Conventional Commits on main.
-# Merging it bumps the version in package.json, apps/fuji/package.json and
-# apps/fuji/app.json (the version the app shows and sends in hello), updates
-# CHANGELOG.md, tags vX.Y.Z and publishes the GitHub release; the native
-# Android and iOS builds (native.yml) then run for that release, and the APK
-# is attached to it; the iOS build goes to TestFlight.
+# release-please keeps release PRs open from Conventional Commits on main, one
+# per component:
+#
+# - The app (the repo root, tags vX.Y.Z). Merging bumps package.json,
+#   apps/fuji/package.json and apps/fuji/app.json (the version the app shows and
+#   sends in hello) and CHANGELOG.md. The native Android and iOS builds
+#   (native.yml) then run, the APK is attached to the release, and the iOS build
+#   goes to TestFlight.
+# - The firmware (firmware/, tags firmware-vX.Y.Z). Merging bumps
+#   firmware/version.txt and firmware/CHANGELOG.md, builds the firmware,
+#   attaches it to the release (fuji-remote-ota.bin, the USB-flash pieces,
+#   firmware.json, manifest.json) and redeploys the docs site. The site serves
+#   firmware.json to the app's update check and the files to the browser
+#   installer.
+#
+# Only commits touching firmware/ count towards a firmware release, and the app
+# ignores firmware/, hardware/, docs/ and the sharing site and API
+# (release-please-config.json).
 name: Release
 
 on:
@@ -18,8 +30,12 @@ jobs:
   release-please:
     runs-on: ubuntu-latest
     outputs:
-      created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
+      app_created: ${{ steps.release.outputs.release_created }}
+      app_tag: ${{ steps.release.outputs.tag_name }}
+      # Packages outside the root get outputs prefixed with their path.
+      firmware_created: ${{ steps.release.outputs['firmware--release_created'] }}
+      firmware_tag: ${{ steps.release.outputs['firmware--tag_name'] }}
+      firmware_version: ${{ steps.release.outputs['firmware--version'] }}
     steps:
       - id: release
         uses: googleapis/release-please-action@v4
@@ -27,9 +43,11 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+  # The app
+
   native:
     needs: release-please
-    if: needs.release-please.outputs.created == 'true'
+    if: needs.release-please.outputs.app_created == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/native.yml
@@ -45,7 +63,7 @@ jobs:
   # even if the iOS half of native.yml failed, as long as Android uploaded.
   attach-apk:
     needs: [release-please, native]
-    if: ${{ !cancelled() && needs.release-please.outputs.created == 'true' }}
+    if: ${{ !cancelled() && needs.release-please.outputs.app_created == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -58,9 +76,40 @@ jobs:
       - name: Upload the APK to the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release-please.outputs.tag_name }}
+          TAG: ${{ needs.release-please.outputs.app_tag }}
         run: |
           shopt -s nullglob
           apks=(out/*.apk)
           if [ ${#apks[@]} -eq 0 ]; then echo "::error::no APK in the android artifact"; exit 1; fi
           gh release upload "$TAG" "${apks[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+
+  # The firmware
+
+  firmware-build:
+    needs: release-please
+    if: needs.release-please.outputs.firmware_created == 'true'
+    uses: ./.github/workflows/firmware-build.yml
+    with:
+      version: ${{ needs.release-please.outputs.firmware_version }}
+
+  firmware-upload:
+    needs: [release-please, firmware-build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: dist
+      - name: Attach firmware to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.firmware_tag }}
+        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+
+  docs:
+    needs: firmware-upload
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

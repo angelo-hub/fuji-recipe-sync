@@ -17,3 +17,13 @@ packages/*/android/build/
 packages/*/android/.cxx/
 packages/*/android/.gradle/
 packages/*/ios/build/
+# Turborepo, the sharing site and API
+.turbo/
+.astro/
+dist/
+.env
+.env.local
+# The docs site's Jekyll build, and the firmware the Pages workflow copies in for the installer.
+docs/_site/
+docs/.jekyll-cache/
+docs/firmware/

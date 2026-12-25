@@ -1,16 +1,20 @@
 // Remote firmware releases and the pieces of an over-the-air update that need no
 // React Native: where releases live, what firmware.json says, version order and
-// base64 for the ota.data requests (docs/PROTOCOL.md, "Firmware update").
+// base64 for the ota.data requests (docs/protocol.md, "Firmware update").
 
-/** The firmware repository; its GitHub releases carry firmware.json and the image. */
-export const FIRMWARE_REPO = 'angelo-hub/fujifilm-recipe-editor'
+/** The repository; its firmware-v* releases carry firmware.json and the image. */
+export const FIRMWARE_REPO = 'angelo-hub/fuji-recipes'
 
-/** firmware.json of the latest release. A plain download URL, so no GitHub API rate limit. */
-export const LATEST_FIRMWARE_URL = `https://github.com/${FIRMWARE_REPO}/releases/latest/download/firmware.json`
+/**
+ * firmware.json of the newest firmware release, copied to the docs site on every
+ * release (.github/workflows/pages.yml). GitHub's releases/latest can't be used:
+ * app releases share the repository. Pages also has no API rate limit.
+ */
+export const LATEST_FIRMWARE_URL =
+  'https://angelo-hub.github.io/fuji-recipes/firmware/firmware.json'
 
 /** Docs page for the one-time USB install that adds OTA support (0.2.0 → 0.3.0). */
-export const FIRMWARE_INSTALL_DOCS =
-  'https://angelo-hub.github.io/fujifilm-recipe-editor/install.html'
+export const FIRMWARE_INSTALL_DOCS = 'https://angelo-hub.github.io/fuji-recipes/install.html'
 
 /** The first firmware that accepts ota.* requests. */
 export const OTA_MIN_VERSION = '0.3.0'
@@ -35,7 +39,7 @@ export function parseFirmwareManifest(json: unknown): FirmwareRelease | null {
   if (typeof size !== 'number' || !Number.isInteger(size) || size <= 0) return null
   if (typeof sha256 !== 'string' || !/^[0-9a-fA-F]{64}$/.test(sha256)) return null
   if (typeof file !== 'string' || !/^[\w.-]+$/.test(file)) return null
-  const tag = `v${version}`
+  const tag = `firmware-v${version}`
   return {
     version,
     size,

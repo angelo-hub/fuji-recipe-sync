@@ -29,6 +29,11 @@
     "packages/fuji-link/nitrogen/**",
     "packages/*/lib/**",
     "**/ios/**",
-    "**/android/**"
+    "**/android/**",
+    "**/dist/**",
+    "**/.astro/**",
+    "firmware/**",
+    "hardware/**",
+    "docs/**"
   ]
 }

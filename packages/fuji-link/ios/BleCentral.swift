@@ -1,7 +1,7 @@
 import CoreBluetooth
 import Foundation
 
-/// The Bluetooth LE central for the Fuji Link service (docs/PROTOCOL.md), on
+/// The Bluetooth LE central for the Fuji Link service (docs/protocol.md), on
 /// CoreBluetooth. Mirrors android/.../BleCentral.kt: same states, same chunking,
 /// same line reassembly.
 ///

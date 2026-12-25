@@ -9,12 +9,12 @@ Pod::Spec.new do |s|
   s.name         = "NitroFujiLink"
   s.version      = package["version"]
   s.summary      = package["description"]
-  s.homepage     = "https://github.com/angelo-hub/fuji-recipe-sync"
+  s.homepage     = "https://github.com/angelo-hub/fuji-recipes"
   s.license      = package["license"]
   s.authors      = "Fuji Recipe Sync contributors"
 
   s.platforms    = { :ios => 16.0 }
-  s.source       = { :git => "https://github.com/angelo-hub/fuji-recipe-sync.git", :tag => "#{s.version}" }
+  s.source       = { :git => "https://github.com/angelo-hub/fuji-recipes.git", :tag => "#{s.version}" }
 
   s.source_files = [
     "ios/**/*.{swift}",

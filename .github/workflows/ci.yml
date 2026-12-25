@@ -6,6 +6,9 @@ on:
     branches: [main]
 
 jobs:
+  # The TypeScript workspace through Turborepo: the app and its packages, the
+  # sharing API and site. The firmware package is left out: it needs PlatformIO
+  # and has its own job below.
   check:
     runs-on: ubuntu-latest
     steps:
@@ -13,10 +16,28 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .tool-versions
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm format:check
-      - run: pnpm typecheck
-      - run: pnpm test
+      - run: pnpm turbo run typecheck test build --filter='!@fuji/firmware'
+
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      firmware: ${{ steps.filter.outputs.firmware }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            firmware:
+              - 'firmware/**'
+              - '.github/workflows/firmware-build.yml'
+
+  firmware:
+    needs: changes
+    if: needs.changes.outputs.firmware == 'true' || github.event_name == 'push'
+    uses: ./.github/workflows/firmware-build.yml

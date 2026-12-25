@@ -1,0 +1,59 @@
+# The docs site (docs/, Jekyll + Just the Docs) on GitHub Pages. The newest
+# firmware release is copied into the site so the browser installer can load it
+# (release downloads have no CORS headers, Pages does) and the app's update check
+# can read firmware.json at a fixed address.
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The newest firmware-v* release. "latest" can't be used: app releases (v*)
+      # live in the same repo. The app's update check reads firmware.json from
+      # here (packages/recipes/src/firmware.ts).
+      - name: Fetch the newest firmware release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p docs/firmware
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName \
+            --jq '[.[].tagName | select(startswith("firmware-v"))][0] // empty')
+          if [ -n "$tag" ]; then
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir docs/firmware \
+              --pattern '*.bin' --pattern 'manifest.json' --pattern 'firmware.json'
+          else
+            echo "no firmware release yet; the installer will say so"
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./docs
+          destination: ./_site
+      - uses: actions/upload-pages-artifact@v3
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

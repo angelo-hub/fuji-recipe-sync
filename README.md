@@ -1,10 +1,12 @@
-# Fuji Recipe Sync
+# Fuji Recipes
 
-Companion app for the ESP32 Fuji recipe remote
-([angelo-hub/fujifilm-recipe-editor](https://github.com/angelo-hub/fujifilm-recipe-editor),
-[docs](https://angelo-hub.github.io/fujifilm-recipe-editor/)).
-Edit your film-simulation recipes on the phone, sync them to the remote, and write
-them into the X-M5's C1–C3 custom slots.
+An ESP32 remote and its companion app for Fujifilm film-simulation recipes
+([docs](https://angelo-hub.github.io/fuji-recipes/)). Edit your recipes on the
+phone, sync them to the remote, and write them into the X-M5's C1–C3 custom slots.
+Sharing recipes publicly is opt-in; everything else stays on your devices.
+
+This is the whole project in one Turborepo: the app, the remote's firmware, its
+enclosure, the docs site and the opt-in sharing API and gallery.
 
 ```
 phone app ──Bluetooth LE──▶ ESP32 remote ──USB (PTP)──▶ X-M5
@@ -15,8 +17,9 @@ middle: the phone talks to the remote, the remote talks to the camera.
 
 ## Layout
 
-The same split as the OrcaSlicer mobile project: a pnpm workspace with the Expo app,
-a Nitro Module for everything system-level, and the pure logic in its own package.
+A Turborepo with pnpm workspaces. The app follows the OrcaSlicer mobile project's
+split: the Expo app, a Nitro Module for everything system-level, and the pure logic
+in its own package.
 
 ```
 apps/fuji              the Expo app (expo-router, NativeWind)
@@ -33,8 +36,17 @@ packages/fuji-ai       react-native-fuji-ai: Nitro Module, the on-device languag
 packages/recipes       @fuji-sync/recipes: recipe model, validation, formatting, the
                        protocol client, versions and forks, and the assistant's prompt
                        and answer reading (agent.ts, rules.ts). Pure TypeScript, unit tested.
-docs/PROTOCOL.md       the Bluetooth protocol, shared with the firmware
+apps/api               opt-in recipe sharing API (Hono, Postgres, R2), on Railway
+apps/web               the public recipe gallery (Astro), on Railway
+packages/share         the sharing contract (zod schemas)
+firmware/              the ESP32-S3 remote (ESP-IDF on PlatformIO); see firmware/README.md
+hardware/enclosure/    the 3D-printed case
+docs/                  the docs site (Jekyll, GitHub Pages) and the browser installer
+docs/protocol.md       the Bluetooth protocol between the app and the firmware
 ```
+
+`pnpm dev` runs the sharing API and gallery against local Postgres and RustFS
+(`pnpm services:up`); see `apps/api/README.md`.
 
 ### Android parity
 
@@ -156,7 +168,7 @@ pnpm hooks           # once per clone: lefthook (lint, format, conventional comm
 
 ## Recipes
 
-The library uses the firmware's `recipes.json` shape (see `docs/PROTOCOL.md`), so
+The library uses the firmware's `recipes.json` shape (see `docs/protocol.md`), so
 Settings › Import / Export moves a list between the app, the remote and a text editor.
 The app starts with the remote's six sample recipes; they are placeholders, not
 published recipes.
@@ -196,9 +208,10 @@ settings lines, which the importer reads back; `fujirecipes://import?text=…` o
 ### Remote firmware updates
 
 Settings › Remote firmware compares the remote's version (from `hello`) with
-`firmware.json` of the firmware's latest GitHub release. **Update** downloads the
+`firmware.json` of the newest `firmware-v*` release, read from the docs site
+(`/firmware/firmware.json`). **Update** downloads the
 image and streams it over the same Bluetooth link (`ota.*` in
-[docs/PROTOCOL.md](docs/PROTOCOL.md)); the remote checks the SHA-256, restarts into
+[docs/protocol.md](docs/protocol.md)); the remote checks the SHA-256, restarts into
 it and the app reconnects. Remotes on 0.2.0 get a link to the one-time USB install.
 The release lookup and base64 framing are in `packages/recipes/src/firmware.ts`, the
 download in `apps/fuji/lib/firmware.ts`. No native code is involved, so iOS and
@@ -207,10 +220,12 @@ Android behave the same.
 ## Releases
 
 [release-please](https://github.com/googleapis/release-please) reads Conventional
-Commits on `main` and keeps a release PR open. Merging it bumps the version in
+Commits on `main` and keeps a release PR open, with the app and the firmware as
+separate components that each count only their own paths. The app bumps
 `package.json`, `apps/fuji/package.json` and `apps/fuji/app.json`, updates
-`CHANGELOG.md` and tags `vX.Y.Z`. The firmware is versioned and released separately
-in its own repository.
+`CHANGELOG.md` and tags `vX.Y.Z`. The firmware bumps `firmware/version.txt`, updates
+`firmware/CHANGELOG.md` and tags `firmware-vX.Y.Z`. See
+[docs/contributing.md](docs/contributing.md).
 
 ## License
 

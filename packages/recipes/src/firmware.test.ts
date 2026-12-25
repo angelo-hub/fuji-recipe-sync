@@ -24,8 +24,8 @@ describe('parseFirmwareManifest', () => {
       size: 1000,
       sha256: SHA,
       imageUrl:
-        'https://github.com/angelo-hub/fujifilm-recipe-editor/releases/download/v0.3.0/fuji-remote-ota.bin',
-      pageUrl: 'https://github.com/angelo-hub/fujifilm-recipe-editor/releases/tag/v0.3.0',
+        'https://github.com/angelo-hub/fuji-recipes/releases/download/firmware-v0.3.0/fuji-remote-ota.bin',
+      pageUrl: 'https://github.com/angelo-hub/fuji-recipes/releases/tag/firmware-v0.3.0',
     })
   })
 
